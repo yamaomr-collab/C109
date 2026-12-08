@@ -13,7 +13,7 @@
  *   OSHI_FOLDER_ID         … お品書き画像の保存先フォルダ（初回アップロード時に自動作成）
  */
 
-const SERVER_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（index.html の APP_VERSION と同じ値にする）
+const SERVER_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（index.html の APP_VERSION と同じ値にする）
 const PROP = PropertiesService.getScriptProperties();
 const LOG_SHEET = '当日ログ';
 const MEMBER_SHEET = 'メンバー';
