@@ -37,6 +37,8 @@ const WALLET_SHEET = 'カンパ財布'; // 財布の出入り（合計＝財布�
 const WALLET_HEADER = ['日時', '日', '区分', '摘要', '金額', '記録者', '操作ID'];
 const BANKTX_SHEET = '銀行授受';   // 精算の支払い・受け取りの記録（双方の確認＋証拠画像）
 const BANKTX_HEADER = ['ID', '日時', '日', '名前', '区分', '金額', '方法', '記録者', '証拠(ファイルID)', 'メモ', '確認者', '確認時刻', '状態'];
+const REPORT_SHEET = '戻り報告';  // 買い物完了（戻り予定）・受け渡し所に到着 の報告
+const REPORT_HEADER = ['日', '名前', '種類', '戻り予定', '時刻', '通知先'];
 const PASS_TYPES = ['リストバンド', 'サークル通行証', '企業通行証', 'スタッフ（各自）', '不要']; // 朝の確認で、必要額に上乗せして持っておく金額
 const DAY_SHEET_PATTERN = /^\d日目_/;
 // 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
@@ -316,6 +318,7 @@ function getState_(day, me) {
     bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
     morning: role === 'admin' ? getMorning_(ss, day) : null,
     bankTx: getBankTx_(ss, day, me, role === 'admin'),
+    reports: getReports_(ss, day),
     wishes: getWishes_(ss, day),
     shutter: getShutter_(ss, day),
     wishDeadline: (wishDeadline_(day) || '') && wishDeadline_(day).toISOString(),
@@ -683,6 +686,8 @@ function applyOps_(member, ops) {
           setHandover_(ss, member, op);
         } else if (op.type === 'shutter') {
           setShutter_(ss, member, op).forEach(n => notices.push(n));
+        } else if (op.type === 'report') {
+          setReport_(ss, member, op).forEach(n => notices.push(n));
         } else if (op.type === 'morning' || op.type === 'wallet') {
           if (!memberMap_().admin[member]) throw new Error('受付・財布は幹部のみ操作できます');
           if (op.type === 'morning') setMorning_(ss, member, op); else addWallet_(ss, member, op);
@@ -1393,6 +1398,7 @@ function upgradeSheet() {
   morningSheet_(ss);
   walletSheet_(ss);
   bankTxSheet_(ss);
+  reportSheet_(ss);
   // 頒布物の固定IDを採番（空欄のみ）
   daySheets_(ss).forEach(name => {
     const sh = ss.getSheetByName(name);
@@ -1537,6 +1543,49 @@ function setupPrototype() {
   });
   upgradeSheet();
   Logger.log('テスト用スプシを作成しました: ' + ss.getUrl());
+}
+
+/* ========== 戻り報告（買い物完了 → 受け渡し所に到着） ========== */
+function reportSheet_(ss) {
+  let sh = ss.getSheetByName(REPORT_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(REPORT_SHEET);
+    sh.getRange(1, 1, 1, REPORT_HEADER.length).setValues([REPORT_HEADER]).setFontWeight('bold').setBackground('#ead1dc');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+// { 名前: { done: {at, eta}, arrived: {at} } }（あとの記録が優先。「取消」で消える）
+function getReports_(ss, day) {
+  const sh = ss.getSheetByName(REPORT_SHEET);
+  const out = {};
+  if (!sh) return out;
+  sh.getDataRange().getValues().forEach((r, i) => {
+    if (!i || r[0] !== day) return;
+    const n = str_(r[1]), k = str_(r[2]);
+    const o = out[n] = out[n] || {};
+    if (k === '買い物完了') { o.done = { at: iso_(r[4]), eta: iso_(r[3]) }; delete o.arrived; }
+    else if (k === '到着') o.arrived = { at: iso_(r[4]) };
+    else if (k === '取消') delete out[n];
+  });
+  return out;
+}
+function setReport_(ss, member, op) {
+  const kind = { done: '買い物完了', arrived: '到着', reset: '取消' }[op.kind];
+  if (!kind) throw new Error('報告の種類が不正です');
+  const names = memberMap_().names;
+  const to = (op.to || []).filter(n => n !== member && names.indexOf(n) >= 0);
+  const eta = op.kind === 'done' && op.eta ? new Date(op.eta) : '';
+  const at = new Date(op.at || Date.now());
+  reportSheet_(ss).appendRow([op.day, member, kind, eta, at, to.join('、')]);
+  if (op.kind === 'reset') return [];
+  const hm = d => Utilities.formatDate(d, 'Asia/Tokyo', 'HH:mm');
+  const text = op.kind === 'done'
+    ? `🛍️ ${member} さんが買い物を終えました。${eta ? hm(eta) + 'ごろ' : 'まもなく'}受け渡し所に戻ります`
+    : `📍 ${member} さんが受け渡し所に到着しました（${hm(at)}）`;
+  const notices = [{ kind: 'channel', text }];
+  to.forEach(n => notices.push({ kind: 'dm', to: n, text: text + '\n→ 依頼した品物を受け取ってください' }));
+  return notices;
 }
 
 /* ========== 銀行との授受（精算の支払い・受け取り） ========== */
