@@ -71,6 +71,12 @@
   .ver { text-align: center; font-size: 11px; color: var(--sub); margin: 24px 0 8px; }
   .ver.ng { color: var(--warn); }
   .ok-t { color: var(--ok); }
+  .shut { background: linear-gradient(135deg, #3a3110, #2a2412); border: 1px solid #8a6d1a; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .shut.lin { border-color: var(--accent); background: linear-gradient(135deg, #1b2a4a, #1a2236); }
+  .shut.rel { border-color: var(--ok); background: linear-gradient(135deg, #123528, #16261f); }
+  .shut .sh1 { font-size: 15px; } .shut .sh1 b { font-size: 18px; color: #ffe08a; }
+  .shut .sh2 { font-size: 13px; color: #e6dcc0; margin-top: 2px; }
+  .shut .sh3 { font-size: 14px; font-weight: 700; margin-top: 6px; }
   .ogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .otile { position: relative; padding: 0; border-radius: 12px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); aspect-ratio: 3 / 4; }
   .otile img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -206,7 +212,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v21'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v22'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -356,6 +362,14 @@ function enqueue(item, type, extra) {
 function applyLocal(op) {
   if (!S || op.day !== S.day) return;
   if (op.type === 'reorder') { S.myOrder = op.keys; return; }
+  if (op.type === 'shutter') {
+    (S.shutter || []).filter(r => r.line === op.line).forEach(r => {
+      if (op.kind === 'lined' && r.person === S.me) r.linedAt = op.at;
+      if (op.kind === 'released' && !r.releasedAt) { r.releasedAt = op.at; r.by = S.me; }
+      if (op.kind === 'reset') { r.linedAt = ''; r.releasedAt = ''; }
+    });
+    return;
+  }
   if (op.type === 'handover') { S.handover = S.handover || {}; if (op.done) S.handover[op.row + '|' + op.to] = { at: op.at }; else delete S.handover[op.row + '|' + op.to]; return; }
   const it = S.items.find(i => i.row === op.row);
   if (!it) return;
@@ -474,6 +488,50 @@ function renderBar() {
     <button class="btn" onclick="selectMode=true;render()">まとめて分担を移行</button></div>`;
 }
 
+/* ===== シャッター抽出 ===== */
+function myShutter() { return (S.shutter || []).filter(r => r.person === S.me); }
+function shutterAct(line, kind) {
+  const msg = { lined: `${line} の定位置に並んだことを記録して、Discordに通知します`, released: `${line} が放出されたことを記録して、同じ列の人とDiscordに通知します`, reset: `${line} の記録を取り消します` }[kind];
+  if (!confirm(msg)) return;
+  enqueue(null, 'shutter', { line, kind });
+  toast(kind === 'released' ? '🚀 放出を通知しました' : kind === 'lined' ? '定位置OKを通知しました' : '取り消しました');
+}
+function renderMyShutter() {
+  const mine = myShutter();
+  if (!mine.length) return '';
+  return mine.map(r => {
+    const mates = (S.shutter || []).filter(x => x.line === r.line && x.person && x.person !== S.me).map(x => x.person + (x.pos ? `（${x.pos}）` : ''));
+    const rel = (S.shutter || []).find(x => x.line === r.line && x.releasedAt);
+    return `<div class="shut ${rel ? 'rel' : r.linedAt ? 'lin' : ''}">
+      <div class="sh1">🚪 シャッター抽出：<b>${esc(r.line)}</b>${r.pos ? `（${esc(r.pos)}）` : ''}</div>
+      ${r.first ? `<div class="sh2">初手：<b>${esc(r.first)}</b></div>` : ''}
+      ${mates.length ? `<div class="sh2">同じ列：${esc(mates.join('、'))}</div>` : ''}
+      <div class="sh3">${rel ? `🚀 放出 ${hm(rel.releasedAt)}（${esc(rel.by || '')}）` : r.linedAt ? `✅ 定位置OK ${hm(r.linedAt)}` : '⏳ まだ並んでいません'}</div>
+      ${rel ? '' : `<div class="grid" style="margin-top:8px">
+        <button class="btn ${r.linedAt ? '' : 'pri'}" onclick="shutterAct('${esc(r.line)}','lined')">${r.linedAt ? '並び直した' : '定位置に並んだ'}</button>
+        <button class="btn ng" onclick="shutterAct('${esc(r.line)}','released')">🚀 放出された！</button></div>`}
+    </div>`;
+  }).join('');
+}
+function renderShutterBoard() {
+  const rows = S.shutter || [];
+  const lines = [...new Set(rows.map(r => r.line))];
+  const used = lines.filter(l => rows.some(r => r.line === l && r.person));
+  if (!used.length) return '';
+  const body = used.map(l => {
+    const rs = rows.filter(r => r.line === l && r.person);
+    const rel = rows.find(r => r.line === l && r.releasedAt);
+    const lined = rs.filter(r => r.linedAt).length;
+    const st = rel ? `<span class="ok-t">🚀 ${hm(rel.releasedAt)}</span>` : lined ? `<span style="color:var(--accent)">✅ ${lined}/${rs.length}</span>` : '<span class="team">未</span>';
+    return `<div class="hi" style="cursor:default"><b style="min-width:56px">${esc(l)}</b>
+      <span class="item" style="flex:1;min-width:0">${rs.map(r => esc(r.person) + (r.pos ? `(${esc(r.pos)})` : '')).join('、')}</span>
+      <span style="white-space:nowrap">${st}</span>
+      ${S.isAdmin && (rel || lined) ? `<button class="chip sm" onclick="shutterAct('${esc(l)}','reset')">取消</button>` : ''}</div>`;
+  }).join('');
+  const relCnt = used.filter(l => rows.some(r => r.line === l && r.releasedAt)).length;
+  return `<div class="ho"><div class="hh">🚪 シャッター抽出<span class="cnt">放出 ${relCnt}/${used.length}列</span></div>${body}</div>`;
+}
+
 function renderItems() {
   let list = S.items.slice();
   if (view === 'mine') list = list.filter(it => owner(it) === S.me);
@@ -486,15 +544,16 @@ function renderItems() {
       <div class="team" style="margin-bottom:8px">comiket-route（非公式のルート作成ツール）で最短ルートを作って、その順番を取り込めます</div>
       <div class="grid" style="margin-top:0"><button class="btn" onclick="copyForRoute()">① 配置をコピーして<br>サイトを開く</button>
       <button class="btn pri" onclick="openRouteImport()">② 書き出した結果を<br>貼り付けて並べる</button></div></div>` : '';
-  if (!list.length) return routeTools + '<div class="empty">表示するものがありません</div>';
+  if (!list.length) return routeTools + (view === 'mine' && !sortMode ? renderMyShutter() : '') + '<div class="empty">表示するものがありません</div>';
   if (sortMode && view === 'mine') return routeTools + list.map(card).join('');
+  const shutTop = view === 'mine' && !sortMode ? renderMyShutter() : '';
   if (view === 'team') {
     // メンバーごとにまとめる
     const by = {};
     list.forEach(it => { (by[owner(it)] = by[owner(it)] || []).push(it); });
     return Object.keys(by).map(m => `<div class="grouphead">${esc(m)}（${by[m].length}件）</div>` + by[m].map(card).join('')).join('');
   }
-  return list.map(card).join('');
+  return shutTop + list.map(card).join('');
 }
 
 function card(it) {
@@ -993,6 +1052,9 @@ function renderLog() {
 
 // みんなの進捗と居場所（最後に買ったサークルが新しい順）
 function renderPeople() {
+  return renderShutterBoard() + renderPeopleList();
+}
+function renderPeopleList() {
   const now = Date.now();
   const rows = (S.latest || []).map(p => {
     const mins = p.at ? Math.round((now - new Date(p.at)) / 60000) : null;

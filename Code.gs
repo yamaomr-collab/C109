@@ -23,6 +23,9 @@ const POST_SHEET = '投稿';
 const HANDOVER_SHEET = '受け渡し';
 const BANK_SHEET = '銀行';
 const WISH_SHEET = 'リクエスト';
+const SHUTTER_SHEET = '抽出';
+const SHUTTER_HEADER = ['日', 'ホール列', '並ぶ人', '前後', '初手', '整列時刻', '放出時刻', '記録者'];
+const SHUTTER_LINES = ['東1右', '東1左', '東2右', '東2左', '東3右', '東3左', '東7右', '東7中', '東7左', '西右', '西左', '南2右', '南2左'];
 // 「欲しい！」の受付締め切り：各日の前日のこの時刻（日本時間）まで。
 // スクリプトプロパティ WISH_DEADLINE_TIME（例 "21:00"）があればそちらを優先
 const WISH_DEADLINE_TIME = '21:00';
@@ -272,6 +275,7 @@ function getState_(day, me) {
     handover: getHandover_(ss, day),
     bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
     wishes: getWishes_(ss, day),
+    shutter: getShutter_(ss, day),
     wishDeadline: (wishDeadline_(day) || '') && wishDeadline_(day).toISOString(),
     log: recentLog_(ss, 40),
     latest: latestByMember_(ss, day, mm.team),
@@ -372,6 +376,64 @@ function setHandover_(ss, member, op) {
   const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member];
   if (idx > 0) sh.getRange(idx + 1, 1, 1, 7).setValues([rowVals]);
   else if (op.done) sh.appendRow(rowVals);
+}
+
+/* ========== シャッター抽出 ========== */
+// 抽出シート: 日 / ホール列 / 並ぶ人 / 前後 / 初手 / 整列時刻 / 放出時刻 / 記録者（1行＝1人。同じ列に複数人なら行を増やす）
+
+function shutterSheet_(ss) {
+  let sh = ss.getSheetByName(SHUTTER_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SHUTTER_SHEET);
+    sh.getRange(1, 1, 1, SHUTTER_HEADER.length).setValues([SHUTTER_HEADER]).setFontWeight('bold').setBackground('#fff2cc');
+    const rows = [];
+    daySheets_(ss).forEach(d => SHUTTER_LINES.forEach(l => rows.push([d, l, '', '', '', '', '', ''])));
+    if (rows.length) sh.getRange(2, 1, rows.length, SHUTTER_HEADER.length).setValues(rows);
+    sh.getRange(2, 6, Math.max(rows.length, 1), 2).setNumberFormat('HH:mm');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(5, 220);
+  }
+  return sh;
+}
+
+function getShutter_(ss, day) {
+  const sh = ss.getSheetByName(SHUTTER_SHEET);
+  if (!sh) return [];
+  return sh.getDataRange().getValues().slice(1).filter(r => r[0] === day && str_(r[1])).map(r => ({
+    line: str_(r[1]), person: str_(r[2]), pos: str_(r[3]), first: str_(r[4]), linedAt: iso_(r[5]), releasedAt: iso_(r[6]), by: str_(r[7]),
+  }));
+}
+
+// kind: lined（定位置に並んだ） / released（放出された） / reset（取り消し）
+function setShutter_(ss, member, op) {
+  const sh = shutterSheet_(ss);
+  const vals = sh.getDataRange().getValues();
+  const at = op.at ? new Date(op.at) : new Date();
+  const isAdmin = !!memberMap_().admin[member];
+  const rows = [];
+  for (let i = 1; i < vals.length; i++) if (vals[i][0] === op.day && str_(vals[i][1]) === op.line) rows.push(i);
+  if (!rows.length) throw new Error('抽出シートにその列がありません: ' + op.line);
+  const people = rows.map(i => str_(vals[i][2])).filter(Boolean);
+  if (!isAdmin && people.indexOf(member) < 0) throw new Error(`${op.line} の担当ではありません`);
+  const hm = Utilities.formatDate(at, 'Asia/Tokyo', 'HH:mm');
+  const notices = [];
+  if (op.kind === 'lined') {
+    rows.filter(i => str_(vals[i][2]) === member || (isAdmin && !people.length)).forEach(i => sh.getRange(i + 1, 6, 1, 3).setValues([[at, vals[i][6], member]]));
+    const pos = rows.map(i => vals[i]).filter(r => str_(r[2]) === member).map(r => str_(r[3])).join('');
+    notices.push({ kind: 'channel', text: `🚪 ${member}：${op.line}${pos ? '（' + pos + '）' : ''} に定位置OK（${hm}）` });
+  } else if (op.kind === 'released') {
+    if (rows.some(i => vals[i][6] instanceof Date)) return []; // 先に誰かが報告済み
+    rows.forEach(i => sh.getRange(i + 1, 7, 1, 2).setValues([[at, member]]));
+    const firsts = [...new Set(rows.map(i => str_(vals[i][4])).filter(Boolean))].join('／');
+    notices.push({ kind: 'channel', mention: people.filter(p => p !== member),
+      text: `🚀 ${op.line} 放出！ ${hm}（報告：${member}）${firsts ? '\n初手：' + firsts : ''}` });
+  } else if (op.kind === 'reset') {
+    if (!isAdmin) throw new Error('取り消しは幹部のみできます');
+    rows.forEach(i => sh.getRange(i + 1, 6, 1, 3).setValues([['', '', member]]));
+  } else {
+    throw new Error('不明な操作です');
+  }
+  return notices;
 }
 
 /* ========== 欲しい！リクエスト ========== */
@@ -550,6 +612,8 @@ function applyOps_(member, ops) {
           saveOrder_(ss, member, op.day, op.keys);
         } else if (op.type === 'handover') {
           setHandover_(ss, member, op);
+        } else if (op.type === 'shutter') {
+          setShutter_(ss, member, op).forEach(n => notices.push(n));
         } else {
           const r = applyOne_(ss, ctxs, logSh, member, op);
           logSh.appendRow([new Date(), op.day, op.row, op.type, r.label, member, r.logText,
@@ -1143,6 +1207,7 @@ function upgradeSheet() {
     gs.getRange(2, 5, DEFAULT_GUIDES.length, 1).setWrap(true).setVerticalAlignment('top');
     gs.setFrozenRows(1);
   }
+  shutterSheet_(ss);
   if (!ss.getSheetByName(POST_SHEET)) {
     ss.insertSheet(POST_SHEET).getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]).setFontWeight('bold');
   }
