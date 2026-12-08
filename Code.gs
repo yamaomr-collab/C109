@@ -323,7 +323,8 @@ function readLinks_(sh, F, nRows, day) {
   if (c) return JSON.parse(c);
   const out = {};
   if (nRows < 2) return out;
-  const cols = [['circle', 'サークル'], ['item', '頒布物'], ['place', '配置'], ['note', '備考']].filter(x => F[x[0]] != null);
+  // 並び順＝優先順位。お品書きの取り込みは、頒布物（C列）のリンク → サークル名（B列）→ 配置 → 備考の順に試す
+  const cols = [['item', '頒布物'], ['circle', 'サークル'], ['place', '配置'], ['note', '備考']].filter(x => F[x[0]] != null);
   cols.forEach(([k, name]) => {
     const rng = sh.getRange(2, F[k] + 1, nRows - 1, 1);
     const rich = rng.getRichTextValues();
