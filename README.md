@@ -46,6 +46,7 @@
 | `Code.gs` | このリポジトリ（控え）＋ GASプロジェクト（本体） | API。スプシの読み書き、認証、通知、画像取得 |
 | `manifest.webmanifest` / `icons/` | このリポジトリ | ホーム画面に追加したときの名前・アイコン |
 | `CHANGELOG.md` | このリポジトリ | 変更履歴 |
+| `bookmarklet.html` / `tools/bookmarklet.src.js` | このリポジトリ | Webカタログ取り込みボタン（ブックマークレット）の案内ページと元のコード。カタログ側で画像を集め、アプリを `?import=1` で開いて postMessage で渡す |
 
 > **GASの本体はGASのエディタ上にある。** このリポジトリの `Code.gs` は控え。直したら両方を同じ内容にすること。
 

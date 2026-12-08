@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v24'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v25'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -835,8 +835,9 @@ function renderOshiGallery() {
     `<button class="chip sm ${oshiHall === v ? 'on' : ''}" onclick="oshiHall='${esc(v)}';render()">${esc(l)}</button>`).join('')}<button class="chip sm" style="margin-left:auto" onclick="prefetchOshi(true)">📥 全部を端末に保存</button></div>
     <div class="team" style="margin:-4px 2px 6px">${list.length}サークル・30秒ごとに自動で最新になります</div>`;
   const myW = new Set(((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中').map(w => w.row));
+  const bmLink = `<div class="team" style="margin:-2px 2px 8px">📥 Webカタログのお品書きは <a href="bookmarklet.html" target="_blank" style="color:#8fb0ff">取り込みボタン</a> でワンクリック追加（PC）</div>`;
   const dl = S.wishDeadline ? `<div class="team" style="margin:-4px 2px 8px;${wishClosed() ? 'color:var(--warn)' : ''}">🙋 欲しい！の受付：${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : '';
-  return adminBtn + chips + dl + `<div class="ogrid">${list.map(g => {
+  return adminBtn + chips + dl + bmLink + `<div class="ogrid">${list.map(g => {
     const mine = g.items.some(it => (it.req || {})[S.me] > 0);
     const wish = g.items.some(it => myW.has(it.row));
     return `<button class="otile" onclick="openOshiView('${esc(g.key)}')">
@@ -1386,11 +1387,85 @@ function toast(msg) {
 /* ===== 起動 ===== */
 const cachedDay = ls.get(K.day, null);
 if (cachedDay) S = ls.get(K.state + cachedDay, null);  // 圏外・ログイン切れでも前回の内容をすぐ表示
+/* ===== Webカタログからの取り込み（ブックマークレットから呼ばれる） ===== */
+// カタログのページ（自分のブラウザでログイン済み）でブックマークレットを押す
+// → この画面が「?import=1」で開き、カタログ側から画像を受け取って該当サークルに追加する
+const IMPORT_MODE = /[?&]import=1/.test(location.search);
+let importData = null;
+function isCatalogOrigin(origin) { try { return /(^|\.)circle\.ms$/i.test(new URL(origin).hostname); } catch (e) { return false; } }
+window.addEventListener('message', e => {
+  if (!isCatalogOrigin(e.origin) || !e.data || e.data.type !== 'honkumi-oshi') return;
+  importData = e.data;
+  startImport();
+});
+function signalReady() {
+  if (IMPORT_MODE && window.opener && token && S && !importData) {
+    try { window.opener.postMessage({ type: 'honkumi-ready' }, '*'); } catch (e) {}
+  }
+}
+async function allDayItems() {
+  const out = [];
+  for (const d of (S.days || [S.day])) {
+    let st = d === S.day ? S : ls.get(K.state + d, null);
+    try { st = await api({ action: 'state', day: d }); ls.set(K.state + d, st); } catch (e) {}
+    (st && st.items || []).forEach(it => out.push(Object.assign({ day: d }, it)));
+  }
+  return out;
+}
+async function startImport() {
+  const d = importData;
+  showSheet(`<h3>📥 Webカタログから取り込み</h3><div class="item">画像 ${d.images.length}枚を受け取りました。サークルを探しています…</div>`);
+  const items = await allDayItems();
+  window._importItems = items;
+  // ページの文字から配置番号を探し、サークル名と合わせて照合
+  const places = (String(d.text || '').match(/[東西南][^\n]{0,8}?[A-Za-zＡ-Ｚぁ-んァ-ヶ][\s\-－ー]?[0-9０-９]{1,2}[abａｂAB]{0,2}/g) || []).map(parsePlace).filter(Boolean);
+  const title = String(d.title || '') + ' ' + String(d.text || '').slice(0, 300);
+  const score = it => (places.some(p => samePlace(parsePlace(it.place), p)) ? 2 : 0) + (it.circle && title.includes(it.circle) ? 1 : 0);
+  const ranked = items.map(it => ({ it, s: score(it) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+  const best = ranked.filter(x => x.s === (ranked[0] && ranked[0].s));
+  const uniq = [...new Map(best.map(x => [x.it.day + '|' + x.it.place + '|' + x.it.circle, x.it])).values()];
+  if (uniq.length === 1 && ranked[0].s >= 2) return importTo(uniq[0]);
+  importPicker(items, ranked.map(x => x.it));
+}
+function importPicker(items, guesses) {
+  const list = (guesses.length ? guesses : items).slice(0, 40);
+  window._importItems = items;
+  showSheet(`<h3>どのサークルに追加する？</h3>
+    <div class="item">自動で見つけられなかったので、選んでください（画像 ${importData.images.length}枚）</div>
+    <div class="field"><input id="impQ" placeholder="サークル名・配置で検索" oninput="importFilter()"></div>
+    <div id="impList">${importRows(list)}</div>`);
+}
+function importRows(list) {
+  return list.map((it, i) => `<div class="hi" onclick='importTo(${JSON.stringify({ day: it.day, row: it.row, circle: it.circle, place: it.place }).replace(/'/g, "&#39;")})'>
+    <div style="flex:1;min-width:0"><b>${esc(it.circle)}</b> <span class="team">${esc(it.place)}</span><div class="item">${esc(it.item)}</div></div>
+    <span class="team">${esc(String(it.day).split('_')[0])}</span></div>`).join('') || '<div class="empty">見つかりません</div>';
+}
+function importFilter() {
+  const q = document.getElementById('impQ').value.trim().normalize('NFKC').toLowerCase();
+  const items = window._importItems || [];
+  const hit = !q ? items.slice(0, 40) : items.filter(it => (it.circle + ' ' + it.place + ' ' + it.item).normalize('NFKC').toLowerCase().includes(q)).slice(0, 40);
+  document.getElementById('impList').innerHTML = importRows(hit);
+}
+async function importTo(it) {
+  showSheet(`<h3>📥 取り込み中</h3><div class="item">${esc(it.circle)}（${esc(it.place)}）に画像を追加しています…</div>`);
+  let ok = 0;
+  for (const img of importData.images) {
+    try { await api({ action: 'upload', day: it.day, row: it.row, circle: it.circle, dataUrl: img }); ok++; } catch (e) {}
+  }
+  showSheet(`<h3>${ok ? '✅ 取り込みました' : '取り込めませんでした'}</h3>
+    <div class="item">${esc(it.circle)}（${esc(it.place)}）に ${ok}枚追加しました。</div>
+    <div class="grid"><button class="btn" onclick="importPicker(window._importItems||[],[])">別のサークルに追加</button><button class="btn pri" onclick="window.close()">閉じてカタログに戻る</button></div>`);
+  importData = Object.assign({}, importData);
+  refresh();
+}
+
 (async () => {
   await readTokenFromHash();
   token = loadToken();
   render();
-  if (token) { refresh(); flush(); }
+  if (token) { await refresh(); flush(); }
+  signalReady();
+  if (IMPORT_MODE && !token) toast('先にこの画面でDiscordログインしてから、もう一度カタログでボタンを押してください');
 })();
 setInterval(flush, CONFIG.FLUSH_MS);
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, CONFIG.POLL_MS);

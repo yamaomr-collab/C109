@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webカタログ取り込みボタン</title>
+<link rel="icon" href="icons/favicon-32.png">
+<style>
+body{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#12151c;color:#eef1f7;max-width:680px;margin:0 auto;padding:24px 18px;line-height:1.7}
+h1{font-size:22px} h2{font-size:17px;margin-top:28px;border-bottom:1px solid #353c4f;padding-bottom:4px}
+.bm{display:inline-block;background:#5b8cff;color:#fff;font-weight:800;padding:12px 18px;border-radius:12px;text-decoration:none;font-size:16px;cursor:grab}
+.box{background:#1e2330;border:1px solid #353c4f;border-radius:12px;padding:12px 16px;margin:12px 0}
+code,textarea{background:#0b0d12;color:#cfd6e6;border-radius:6px} textarea{width:100%;height:90px;font-size:12px;padding:8px;border:1px solid #353c4f}
+.sub{color:#9aa3b8;font-size:14px} li{margin:4px 0}
+</style></head><body>
+<h1>📥 Webカタログ取り込みボタン</h1>
+<p class="sub">Webカタログ（circle.ms）のサークルページで押すと、表示中のお品書き画像を本組アプリの同じサークルに追加します。自分のブラウザでログインした画面から取り込むので、IDやパスワードをアプリに渡す必要はありません。</p>
+
+<h2>1. ボタンを登録する（PCのChrome・Edge）</h2>
+<div class="box">下の青いボタンを、ブラウザの<b>ブックマークバーにドラッグ</b>してください。<br><br>
+<a class="bm" href="javascript:(function () { var APP = 'https://yamaomr-collab.github.io/C109/', ORIGIN = 'https://yamaomr-collab.github.io'; var imgs = Array.prototype.slice.call(document.images).filter(function (i) { return i.complete && i.naturalWidth >= 250 && i.naturalHeight >= 250 && !/logo|icon|banner|btn|button|sprite/i.test(i.src); }).sort(function (a, b) { return b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight; }).slice(0, 4); if (!imgs.length) { alert('%E3%81%93%E3%81%AE%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%A7%E5%A4%A7%E3%81%8D%E3%81%84%E7%94%BB%E5%83%8F%E3%81%8C%E8%A6%8B%E3%81%A4%E3%81%8B%E3%82%8A%E3%81%BE%E3%81%9B%E3%82%93%E3%81%A7%E3%81%97%E3%81%9F%E3%80%82%E3%81%8A%E5%93%81%E6%9B%B8%E3%81%8D%E3%81%8C%E8%A1%A8%E7%A4%BA%E3%81%95%E3%82%8C%E3%81%A6%E3%81%84%E3%82%8B%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%A7%E6%8A%BC%E3%81%97%E3%81%A6%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84'); return; } var w = window.open(APP + '?import=1', 'honkumi'); var ready = false, data = null; function send() { if (ready && data && w) w.postMessage({ type: 'honkumi-oshi', title: document.title, url: location.href, text: (document.body.innerText || '').slice(0, 4000), images: data }, ORIGIN); } window.addEventListener('message', function (e) { if (e.origin === ORIGIN && e.data && e.data.type === 'honkumi-ready') { ready = true; send(); } }); function shrink(src, sw, sh) { var sc = Math.min(1, 1600 / Math.max(sw, sh)); var c = document.createElement('canvas'); c.width = Math.round(sw * sc); c.height = Math.round(sh * sc); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85); } function direct(img) { try { return shrink(img, img.naturalWidth, img.naturalHeight); } catch (e) { return null; } } function one(img) { return fetch(img.currentSrc || img.src, { credentials: 'include' }) .then(function (r) { if (!r.ok) throw 0; return r.blob(); }) .then(function (b) { return createImageBitmap(b); }) .then(function (bm) { return shrink(bm, bm.width, bm.height); }) .catch(function () { return direct(img); }); } Promise.all(imgs.map(one)).then(function (list) { data = list.filter(Boolean); if (!data.length) { alert('%E7%94%BB%E5%83%8F%E3%82%92%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%82%81%E3%81%BE%E3%81%9B%E3%82%93%E3%81%A7%E3%81%97%E3%81%9F%EF%BC%88%E3%81%93%E3%81%AE%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%AE%E7%94%BB%E5%83%8F%E3%81%AF%E5%A4%96%E3%81%8B%E3%82%89%E5%8F%96%E3%82%8A%E5%87%BA%E3%81%9B%E3%81%AA%E3%81%84%E5%BD%A2%E5%BC%8F%E3%81%A7%E3%81%97%E3%81%9F%EF%BC%89'); if (w) w.close(); return; } send(); }); })();">📥 本組に取り込み</a>
+<p class="sub">ブックマークバーが出ていないときは Ctrl＋Shift＋B（Macは ⌘＋Shift＋B）。</p></div>
+
+<h2>2. 使い方</h2>
+<ol>
+<li>先に、このブラウザで本組アプリ（<a href="./" style="color:#8fb0ff">こちら</a>）を開いて Discord でログインしておく</li>
+<li>同じブラウザで Webカタログにログインし、サークルのページを開く（お品書きが表示されている状態）</li>
+<li>ブックマークバーの「📥 本組に取り込み」を押す</li>
+<li>アプリが開いて、配置とサークル名から自動で該当サークルに追加されます。見つからないときは一覧から選んでください</li>
+</ol>
+
+<h2>スマホで使いたいとき</h2>
+<div class="box sub">適当なページをブックマークしてから、そのブックマークを編集して、URL欄を下の文字に置き換えてください（長いので全部コピー）。<br>
+<textarea readonly onclick="this.select()">javascript:(function () { var APP = 'https://yamaomr-collab.github.io/C109/', ORIGIN = 'https://yamaomr-collab.github.io'; var imgs = Array.prototype.slice.call(document.images).filter(function (i) { return i.complete && i.naturalWidth >= 250 && i.naturalHeight >= 250 && !/logo|icon|banner|btn|button|sprite/i.test(i.src); }).sort(function (a, b) { return b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight; }).slice(0, 4); if (!imgs.length) { alert('%E3%81%93%E3%81%AE%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%A7%E5%A4%A7%E3%81%8D%E3%81%84%E7%94%BB%E5%83%8F%E3%81%8C%E8%A6%8B%E3%81%A4%E3%81%8B%E3%82%8A%E3%81%BE%E3%81%9B%E3%82%93%E3%81%A7%E3%81%97%E3%81%9F%E3%80%82%E3%81%8A%E5%93%81%E6%9B%B8%E3%81%8D%E3%81%8C%E8%A1%A8%E7%A4%BA%E3%81%95%E3%82%8C%E3%81%A6%E3%81%84%E3%82%8B%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%A7%E6%8A%BC%E3%81%97%E3%81%A6%E3%81%8F%E3%81%A0%E3%81%95%E3%81%84'); return; } var w = window.open(APP + '?import=1', 'honkumi'); var ready = false, data = null; function send() { if (ready && data && w) w.postMessage({ type: 'honkumi-oshi', title: document.title, url: location.href, text: (document.body.innerText || '').slice(0, 4000), images: data }, ORIGIN); } window.addEventListener('message', function (e) { if (e.origin === ORIGIN && e.data && e.data.type === 'honkumi-ready') { ready = true; send(); } }); function shrink(src, sw, sh) { var sc = Math.min(1, 1600 / Math.max(sw, sh)); var c = document.createElement('canvas'); c.width = Math.round(sw * sc); c.height = Math.round(sh * sc); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.85); } function direct(img) { try { return shrink(img, img.naturalWidth, img.naturalHeight); } catch (e) { return null; } } function one(img) { return fetch(img.currentSrc || img.src, { credentials: 'include' }) .then(function (r) { if (!r.ok) throw 0; return r.blob(); }) .then(function (b) { return createImageBitmap(b); }) .then(function (bm) { return shrink(bm, bm.width, bm.height); }) .catch(function () { return direct(img); }); } Promise.all(imgs.map(one)).then(function (list) { data = list.filter(Boolean); if (!data.length) { alert('%E7%94%BB%E5%83%8F%E3%82%92%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%82%81%E3%81%BE%E3%81%9B%E3%82%93%E3%81%A7%E3%81%97%E3%81%9F%EF%BC%88%E3%81%93%E3%81%AE%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%AE%E7%94%BB%E5%83%8F%E3%81%AF%E5%A4%96%E3%81%8B%E3%82%89%E5%8F%96%E3%82%8A%E5%87%BA%E3%81%9B%E3%81%AA%E3%81%84%E5%BD%A2%E5%BC%8F%E3%81%A7%E3%81%97%E3%81%9F%EF%BC%89'); if (w) w.close(); return; } send(); }); })();</textarea></div>
+
+<h2>うまくいかないとき</h2>
+<ul class="sub">
+<li>「大きい画像が見つかりませんでした」→ お品書き画像が画面に表示されてから押してください</li>
+<li>「画像を読み込めませんでした」→ そのページの画像は取り出せない形式でした。アプリの「写真から」で追加してください</li>
+<li>違う画像が入った → 幹部に連絡してください（取り込み方を調整します）</li>
+</ul>
+</body></html>
