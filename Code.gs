@@ -77,6 +77,8 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, applyOps_(user.member, req.ops || [])));
       case 'upload':
         return json_(Object.assign({ ok: true, me: user.member }, uploadOshi_(user.member, req)));
+      case 'cleanOshi':
+        return json_(Object.assign({ ok: true, me: user.member }, cleanGenericOshi_(user.member)));
       case 'fetchOshiDay':
         return json_(Object.assign({ ok: true, me: user.member }, fetchOshiDay_(user.member, req)));
       case 'fetchOshi':
@@ -883,6 +885,7 @@ function findImageUrls_(url) {
     return { urls: [], via: 'X', reason: 'Xの投稿から画像を取れませんでした' };
   }
   if (/^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\//i.test(url)) return { urls: [], reason: 'Xの投稿URLではありません（プロフィール等）' };
+  if (/^https?:\/\/([^/]+\.)?circle\.ms\//i.test(url)) return { urls: [], reason: 'コミケWebカタログのページからは取り込みません' };
   try {
     const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': UA } });
     if (r.getResponseCode() !== 200) return { urls: [], reason: 'ページを開けませんでした(' + r.getResponseCode() + ')' };
@@ -890,10 +893,19 @@ function findImageUrls_(url) {
     const m = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]*content=["']([^"']+)["']/i)
       || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i);
     if (!m) return { urls: [], reason: '代表画像が見つかりませんでした' };
-    return { urls: [m[1].replace(/&amp;/g, '&')], via: 'ページ' };
+    const img = m[1].replace(/&amp;/g, '&');
+    if (isGenericImage_(img)) return { urls: [], reason: '代表画像がサイト共通のロゴでした' };
+    return { urls: [img], via: 'ページ' };
   } catch (e) {
     return { urls: [], reason: 'ページを開けませんでした' };
   }
+}
+
+// サイト共通のロゴ・既定画像（お品書きではないもの）
+function isGenericImage_(url) {
+  return /s\.pximg\.net\/(www|common)\//i.test(url)          // pixiv のロゴ（ユーザーページなど）
+    || /circle\.ms\//i.test(url)                               // コミケWebカタログ
+    || /(^|[\/_-])(logo|favicon|apple-touch-icon|default[_-]?ogp?|ogp[_-]?default|noimage|no_image)[^\/]*\.(png|jpe?g|gif|webp|svg)/i.test(url);
 }
 
 function downloadImage_(url) {
@@ -1001,6 +1013,62 @@ function fetchOshiDay_(member, req) {
   }
   return { tried, added, rest };
 }
+
+// 共通ロゴの掃除：同じ画像（中身が同じ）が3つ以上のサークルに入っていたらロゴとみなして外し、ドライブからも削除
+function cleanGenericOshi_(member) {
+  if (member && !memberMap_().admin[member]) throw new Error('掃除は幹部のみできます');
+  const start = Date.now();
+  const ss = ss_();
+  const entries = []; // { day, row, url, id }
+  daySheets_(ss).forEach(day => {
+    const ctx = dayCtx_(ss, {}, day);
+    const vals = ctx.sh.getDataRange().getValues();
+    for (let r = 1; r < vals.length; r++) {
+      str_(vals[r][ctx.F.oshi]).split(/\s+/).filter(Boolean).forEach(url => {
+        const m = url.match(/[?&]id=([\w-]+)/);
+        if (m) entries.push({ day, row: r + 1, url, id: m[1], circle: str_(vals[r][ctx.F.circle]) });
+      });
+    }
+  });
+  const byHash = {};
+  let checked = 0;
+  for (const e of entries) {
+    if (Date.now() - start > 4.5 * 60 * 1000) break;
+    try {
+      const bytes = DriveApp.getFileById(e.id).getBlob().getBytes();
+      e.hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes));
+      (byHash[e.hash] = byHash[e.hash] || []).push(e);
+      checked++;
+    } catch (err) { /* 消えたファイルは無視 */ }
+  }
+  const bad = new Set();
+  Object.values(byHash).forEach(list => {
+    if (new Set(list.map(x => x.day + '|' + x.circle)).size >= 3) list.forEach(x => bad.add(x.url));
+  });
+  if (!bad.size) return { checked, removed: 0, total: entries.length };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    daySheets_(ss).forEach(day => {
+      const ctx = dayCtx_(ss, {}, day);
+      const rng = ctx.sh.getRange(2, ctx.F.oshi + 1, Math.max(1, ctx.sh.getLastRow() - 1), 1);
+      const vals = rng.getValues();
+      let changed = false;
+      const out = vals.map(r => {
+        const urls = str_(r[0]).split(/\s+/).filter(Boolean);
+        const keep = urls.filter(u => !bad.has(u));
+        if (keep.length !== urls.length) changed = true;
+        return [keep.join('\n')];
+      });
+      if (changed) rng.setValues(out);
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  entries.filter(e => bad.has(e.url)).forEach(e => { try { DriveApp.getFileById(e.id).setTrashed(true); } catch (err) {} });
+  return { checked, removed: bad.size, total: entries.length };
+}
+function cleanGenericOshi() { Logger.log(JSON.stringify(cleanGenericOshi_(null))); }
 
 // 1時間ごとに autoFetchOshi を動かす（1回だけ実行）
 function setupAutoFetchTrigger() {
