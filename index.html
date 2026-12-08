@@ -56,6 +56,12 @@
   .ho .hi.done .chk { background: var(--ok); border-color: var(--ok); color: #fff; }
   .ho .hi .n { margin-left: auto; font-weight: 800; white-space: nowrap; }
   .warnline { color: var(--warn); font-size: 12px; }
+  .ok-t { color: var(--ok); }
+  .bankrow { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; font-size: 14px; color: var(--sub); }
+  .bankrow b { color: var(--text); font-size: 16px; }
+  .bankrow.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; color: var(--text); font-weight: 700; }
+  .bankrow.total b { font-size: 22px; }
+  .bankrow.pay b { color: #ff8a8a; } .bankrow.get b { color: var(--ok); }
   .card.done { opacity: .55; }
   .card.sel { outline: 2px solid var(--accent); }
   .card.dragging { opacity: .8; outline: 2px dashed var(--accent); }
@@ -372,11 +378,13 @@ function render() {
   let body = '';
   if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
   else if (view === 'handover') body = renderHandover();
+  else if (view === 'req') body = renderRequests();
+  else if (view === 'bank') body = renderBank();
   else if (view === 'log') body = renderLog();
   else if (view === 'people') body = renderPeople();
   else body = renderItems();
 
-  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['people', 'みんな'], ['handover', '受け渡し'], ['log', 'ログ'], ['guide', '案内']];
+  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['people', 'イマココ'], ['req', '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ['log', 'ログ'], ['guide', '案内']];
   app.innerHTML = `
   <header>
     ${loginBanner()}
@@ -669,6 +677,108 @@ function toggleHo(row, to, giver) {
   const op = { id: uid(), day: S.day, type: 'handover', row, circle: it.circle, to, giver, done, at: new Date().toISOString() };
   queue.push(op); ls.set(K.queue, queue); ls.set(K.state + S.day, S);
   render(); flush();
+}
+
+/* ===== 依頼物（自分が頼んだもの） ===== */
+const unitPrice = it => priceOf(it);
+function myRequests() { return S.items.filter(it => (it.req || {})[S.me] > 0); }
+function renderRequests() {
+  const mine = myRequests();
+  if (!mine.length) return '<div class="empty">この日に依頼しているものはありません</div>';
+  // 誰が何サークル代行してくれるか（自分で買う分は除く）
+  const by = {};
+  mine.forEach(it => {
+    const o = owner(it) || '未定';
+    const g = by[o] = by[o] || { circles: new Set(), open: new Set(), n: 0 };
+    g.circles.add(it.place + '|' + it.circle); g.n += it.req[S.me];
+    if (!isClosed(it)) g.open.add(it.place + '|' + it.circle);
+  });
+  const names = Object.keys(by).sort((a, b) => (a === S.me) - (b === S.me) || by[b].circles.size - by[a].circles.size);
+  const remain = mine.filter(it => !isClosed(it));
+  const closed = mine.filter(isClosed);
+  const sumRow = names.map(m => `<div class="hi" style="cursor:default"><b style="min-width:84px">${m === S.me ? '自分で' : esc(m) + ' さん'}</b>
+      <span class="item">${by[m].circles.size}サークル・${by[m].n}点</span>
+      <span class="n ${by[m].open.size ? '' : 'ok-t'}">${by[m].open.size ? `残り ${by[m].open.size}` : '✓ 完了'}</span></div>`).join('');
+  const line = it => {
+    const st = it.status === '未' && it.start ? '並び中' : it.status;
+    return `<div class="hi" onclick="openActions(${it.row})"><div style="min-width:0;flex:1">
+      <div><b>${esc(it.circle)}</b> <span class="team">${esc(it.hall)} ${esc(it.place)}</span></div>
+      <div class="item">${esc(it.item)}</div>
+      <div class="team">担当 <b style="color:var(--text)">${esc(owner(it) || '未定')}</b>${it.memo ? ' ／ ' + esc(it.memo) : ''}</div></div>
+      <div style="text-align:right"><div class="n ${it.req[S.me] > 1 ? 'reqn multi' : ''}">×${esc(it.req[S.me])}</div>
+      <span class="st ${esc(st)}" style="margin:4px 0 0">${esc(st)}</span></div></div>`;
+  };
+  return `<div class="ho"><div class="hh">代行してくれる人<span class="cnt">${mine.length}件 / ${new Set(mine.map(i => i.place + '|' + i.circle)).size}サークル</span></div>${sumRow}</div>
+    <div class="ho"><div class="hh">まだ残っている依頼物<span class="cnt ${remain.length ? '' : 'all'}">${remain.length ? remain.length + '件' : '✓ ぜんぶ完了'}</span></div>
+      ${remain.length ? remain.sort((a, b) => (owner(a) || '').localeCompare(owner(b) || '', 'ja') || a.place.localeCompare(b.place, 'ja')).map(line).join('') : '<div class="hi item">残っているものはありません</div>'}</div>
+    ${closed.length ? `<div class="ho"><div class="hh">終わったもの<span class="cnt">${closed.length}件</span></div>${closed.map(line).join('')}</div>` : ''}`;
+}
+
+/* ===== 銀行 ===== */
+function bankCalc() {
+  const me = S.me;
+  // 朝：自分の担当分を買うのに必要な金額（完売・買わないは除く）
+  let need = 0, tbd = 0;
+  S.items.filter(it => owner(it) === me && !['完売', '買わない'].includes(it.status)).forEach(it => {
+    const p = unitPrice(it);
+    if (p == null) tbd++; else need += p * (it.status === '一部' || it.status === '購入済' ? (it.qty ?? it.total ?? 0) : (it.total || 0));
+  });
+  // 終了後：差し引き
+  let advanced = 0, owe = 0; const pend = [];
+  S.items.forEach(it => {
+    const p = unitPrice(it) || 0;
+    if (it.status === '一部') { if (owner(it) === me || (it.req || {})[me]) pend.push(it); return; }
+    if (it.status !== '購入済') return;
+    Object.entries(it.req || {}).forEach(([m, n]) => {
+      if (m === owner(it)) return;               // 自分で買った自分の分は精算に関係なし
+      if (owner(it) === me) advanced += p * n;   // 他の人の分を立て替えた
+      if (m === me) owe += p * n;                // 他の人が自分の分を買ってくれた
+    });
+  });
+  const openReq = myRequests().filter(it => !isClosed(it)).length;
+  const openMine = S.items.filter(it => owner(it) === me && !isClosed(it)).length;
+  return { need, tbd, advanced, owe, net: owe - advanced, pend, openReq, openMine };
+}
+async function bankConfirm(need) {
+  if (!navigator.onLine) return toast('オフラインのため送れません');
+  if (!confirm(`手元に ¥${(need + (S.bankBuffer || 20000)).toLocaleString()} 以上あることを確認しましたか？\n幹部に通知します`)) return;
+  try {
+    const j = await api({ action: 'bankCheck', day: S.day, need });
+    S.bank = S.bank || {}; S.bank[S.me] = { need, total: j.total, at: j.at };
+    toast('幹部に通知しました'); render();
+  } catch (e) { toast('送れませんでした：' + e.message); }
+}
+function renderBank() {
+  const c = bankCalc();
+  const buf = S.bankBuffer || 20000;
+  const mine = (S.bank || {})[S.me];
+  const morning = `<div class="ho"><div class="hh">☀️ 朝：所持金の確認${mine ? '<span class="cnt all">✓ 確認済み ' + hm(mine.at) + '</span>' : ''}</div>
+    <div style="padding:12px">
+      <div class="bankrow"><span>担当分の購入に必要な金額</span><b>${yen(c.need)}</b></div>
+      <div class="bankrow"><span>予備</span><b>＋ ${yen(buf)}</b></div>
+      <div class="bankrow total"><span>手元に必要な金額</span><b>${yen(c.need + buf)}</b></div>
+      ${c.tbd ? `<div class="warnline">⚠️ 価格未定が ${c.tbd}件あります（この金額には入っていません）</div>` : ''}
+      <button class="btn ${mine ? '' : 'pri'}" style="width:100%;margin-top:12px" onclick="bankConfirm(${c.need})">${mine ? 'もう一度確認して通知する' : '確認した → 幹部に通知'}</button>
+    </div></div>`;
+  const done = c.openReq === 0 && c.openMine === 0;
+  const pay = c.net > 0, zero = c.net === 0;
+  const after = `<div class="ho"><div class="hh">🏦 終了後：銀行との精算${done ? '<span class="cnt all">確定</span>' : `<span class="cnt">途中経過</span>`}</div>
+    <div style="padding:12px">
+      ${done ? '' : `<div class="warnline" style="margin-bottom:8px">まだ終わっていないものがあります（自分の依頼物 ${c.openReq}件・担当分 ${c.openMine}件）。ぜんぶ終わると金額が確定します</div>`}
+      <div class="bankrow"><span>自分が頼んだ分（他の人が買ってくれた）</span><b>${yen(c.owe)}</b></div>
+      <div class="bankrow"><span>他の人の分を立て替えた</span><b>− ${yen(c.advanced)}</b></div>
+      <div class="bankrow total ${pay ? 'pay' : 'get'}"><span>${zero ? '精算なし' : pay ? '銀行に払う' : '銀行から受け取る'}</span><b>${yen(Math.abs(c.net))}</b></div>
+      ${c.pend.length ? `<div class="warnline" style="margin-top:8px">⚠️ 一部しか買えなかったものが ${c.pend.length}件あり、この計算には入っていません（分け方が決まったら幹部が調整）</div>` : ''}
+      <div class="team" style="margin-top:8px">自分で買った自分の分は含みません。完売・買わないは0円です</div>
+    </div></div>`;
+  let adminList = '';
+  if (S.isAdmin) {
+    const rows = S.members.map(m => { const b = (S.bank || {})[m]; return `<div class="hi" style="cursor:default"><b style="min-width:84px">${esc(m)}</b>
+      <span class="item">${b ? yen(b.total) : ''}</span><span class="n ${b ? 'ok-t' : ''}">${b ? '✓ ' + hm(b.at) : '未確認'}</span></div>`; }).join('');
+    const cnt = S.members.filter(m => (S.bank || {})[m]).length;
+    adminList = `<div class="ho"><div class="hh">幹部用：朝の確認状況<span class="cnt">${cnt}/${S.members.length}人</span></div>${rows}</div>`;
+  }
+  return morning + after + adminList;
 }
 
 function renderLog() {

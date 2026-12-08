@@ -20,6 +20,8 @@ const ORDER_SHEET = '並び順';
 const GUIDE_SHEET = '案内';
 const POST_SHEET = '投稿';
 const HANDOVER_SHEET = '受け渡し';
+const BANK_SHEET = '銀行';
+const BANK_BUFFER = 20000; // 朝の確認で、必要額に上乗せして持っておく金額
 const DAY_SHEET_PATTERN = /^\d日目_/;
 // 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
 const DEFAULT_MEMBERS = ['やま', '銀閣', 'がが', '弟', 'カンタ', 'シキサカス', 'トム', '津野', 'じろ', 'あくあ', 'きつね'];
@@ -68,6 +70,8 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, uploadOshi_(user.member, req)));
       case 'fetchOshi':
         return json_(Object.assign({ ok: true, me: user.member }, fetchOshiAction_(user.member, req)));
+      case 'bankCheck':
+        return json_(Object.assign({ ok: true, me: user.member }, bankCheck_(user.member, req)));
       case 'post':
         return json_(Object.assign({ ok: true, me: user.member }, savePost_(user.member, req)));
       case 'saveGuide':
@@ -235,6 +239,7 @@ function getState_(day, me) {
     guides: getGuides_(ss, role),
     myOrder: getOrder_(ss, me, day),
     handover: getHandover_(ss, day),
+    bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
     log: recentLog_(ss, 40),
     latest: latestByMember_(ss, day, mm.team),
     serverTime: new Date().toISOString(),
@@ -334,6 +339,46 @@ function setHandover_(ss, member, op) {
   const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member];
   if (idx > 0) sh.getRange(idx + 1, 1, 1, 7).setValues([rowVals]);
   else if (op.done) sh.appendRow(rowVals);
+}
+
+/* ========== 銀行（朝の所持金確認） ========== */
+
+// 銀行シート: 日 / 名前 / 必要額 / 上乗せ / 合計 / 確認時刻
+function getBank_(ss, day) {
+  const sh = ss.getSheetByName(BANK_SHEET);
+  const out = {};
+  if (!sh) return out;
+  sh.getDataRange().getValues().slice(1).forEach(r => {
+    if (r[0] === day) out[str_(r[1])] = { need: Number(r[2]) || 0, total: Number(r[4]) || 0, at: iso_(r[5]) };
+  });
+  return out;
+}
+
+function bankCheck_(member, req) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(BANK_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(BANK_SHEET);
+    sh.getRange(1, 1, 1, 6).setValues([['日', '名前', '必要額', '上乗せ', '合計', '確認時刻']]).setFontWeight('bold');
+  }
+  const day = String(req.day || '');
+  if (daySheets_(ss).indexOf(day) < 0) throw new Error('日付が不正です');
+  const need = Math.max(0, Math.round(Number(req.need) || 0));
+  const total = need + BANK_BUFFER;
+  const now = new Date();
+  const vals = sh.getDataRange().getValues();
+  let idx = -1;
+  for (let i = 1; i < vals.length; i++) if (vals[i][0] === day && vals[i][1] === member) { idx = i; break; }
+  const row = [day, member, need, BANK_BUFFER, total, now];
+  if (idx > 0) sh.getRange(idx + 1, 1, 1, 6).setValues([row]); else sh.appendRow(row);
+  // 幹部に通知（BotがあればDM、なければチャンネルで幹部をメンション）
+  const mm = memberMap_();
+  const admins = Object.keys(mm.admin).filter(a => a !== member);
+  const text = `💰 ${member} さんが朝の所持金を確認しました（${day}）\n必要額 ¥${need.toLocaleString()} ＋ ¥${BANK_BUFFER.toLocaleString()} ＝ ¥${total.toLocaleString()}`;
+  const viaDM = admins.filter(a => sendDM_(a, text));
+  const rest = admins.filter(a => viaDM.indexOf(a) < 0);
+  if (rest.length || !admins.length) sendChannel_({ text, mention: rest });
+  return { at: now.toISOString(), total };
 }
 
 /* ========== 個人の並び順 ========== */
