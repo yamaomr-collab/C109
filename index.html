@@ -223,7 +223,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v35'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v36'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -516,6 +516,7 @@ function render() {
   else if (view === 'oshi') body = renderOshiGallery();
   else if (view === 'bank' || view === 'settle') body = renderBank('after');
   else if (view === 'money') body = renderBank('morning');
+  else if (view === 'check') body = renderCheck();
   else if (view === 'desk') body = S.isAdmin ? renderDesk() : '<div class="empty">幹部のみ</div>';
   else if (view === 'log') body = renderLog();
   else if (view === 'people') body = renderPeople();
@@ -828,7 +829,7 @@ function hoGroups(filterFn, keyFn) {
   S.items.filter(bought).forEach(it => {
     Object.entries(it.req || {}).forEach(([m, n]) => {
       const giver = owner(it);
-      if (!giver || m === giver || !filterFn(giver, m)) return;
+      if (!giver || !filterFn(giver, m)) return; // 自分の分（購入者＝依頼者）は「自分で保管」として出す
       const k = keyFn(giver, m);
       const got = gotQty(it, m);
       if (got === 0) return; // 内訳で0個になった人には渡すものなし
@@ -843,10 +844,12 @@ function renderHandover() {
     <button class="${hoMode === 'get' ? 'on' : ''}" onclick="hoMode='get';render()">受け取る</button>
     <button class="${hoMode === 'all' ? 'on' : ''}" onclick="hoMode='all';render()">全体</button></div>`;
   let groups, title;
-  if (hoMode === 'give') { groups = hoGroups(g => g === S.me, (g, m) => m); title = k => `→ ${k} さんに渡す`; }
-  else if (hoMode === 'get') { groups = hoGroups((g, m) => m === S.me, g => g); title = k => `← ${k} さんから受け取る`; }
-  else { groups = hoGroups(() => true, (g, m) => g + '→' + m); title = k => k.replace('→', ' → '); }
-  const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ja'));
+  const selfT = n => `🏠 ${n} → ${n}（自分で保管）`;
+  if (hoMode === 'give') { groups = hoGroups(g => g === S.me, (g, m) => m); title = k => k === S.me ? selfT(k) : `→ ${k} さんに渡す`; }
+  else if (hoMode === 'get') { groups = hoGroups((g, m) => m === S.me && g !== S.me, g => g); title = k => `← ${k} さんから受け取る`; }
+  else { groups = hoGroups(() => true, (g, m) => g + '→' + m); title = k => { const [a, b] = k.split('→'); return a === b ? selfT(a) : `${a} → ${b}`; }; }
+  const isSelf = k => hoMode === 'give' ? k === S.me : hoMode === 'all' && k.split('→')[0] === k.split('→')[1];
+  const keys = Object.keys(groups).sort((a, b) => isSelf(a) - isSelf(b) || a.localeCompare(b, 'ja'));
   if (!keys.length) return seg + `<div class="empty">${hoMode === 'give' ? '渡すものはまだありません<br><small>購入完了にしたものが、依頼した人ごとにここに出ます</small>' : hoMode === 'get' ? '受け取るものはまだありません' : '購入済みのものがまだありません'}</div>`;
   const myOnly = hoMode === 'give';
   const html = keys.map(k => {
@@ -854,7 +857,7 @@ function renderHandover() {
     const done = list.filter(x => hoDone(x.it, x.to)).length;
     const pts = list.reduce((a, x) => a + (x.tbd ? 0 : x.n), 0);
     const yenSum = list.reduce((a, x) => a + (x.tbd ? 0 : (priceOf(x.it) || 0) * x.n), 0);
-    return `<div class="ho"><div class="hh">${esc(title(k))}<span class="cnt ${done === list.length ? 'all' : ''}">${done === list.length ? '✓ 完了' : `${done}/${list.length}`}・${pts}点・${yen(yenSum)}</span></div>
+    return `<div class="ho"><div class="hh">${esc(title(k))}<span class="cnt ${done === list.length ? 'all' : ''}">${done === list.length ? (isSelf(k) ? '✓ 保管済み' : '✓ 完了') : `${done}/${list.length}`}・${pts}点・${yen(yenSum)}</span></div>
       ${list.map(x => {
         const d = hoDone(x.it, x.to);
         const canTap = hoMode !== 'get' || S.isAdmin;
@@ -867,7 +870,39 @@ function renderHandover() {
           <span class="n ${x.n > 1 ? 'reqn multi' : ''}">×${esc(x.n)}</span></div>`;
       }).join('')}</div>`;
   }).join('');
-  return seg + `<div class="note" style="margin:0 2px 8px">${hoMode === 'get' ? '渡した側がチェックすると「✓」になります' : 'タップで「渡した」をチェック。もう一度押すと取り消し'}</div>` + html;
+  const chk = checkProgress();
+  const pre = chk.all && chk.done < chk.all ? `<div class="warnline" style="margin:0 2px 8px" onclick="setView('check')">📦 購入品チェックが ${chk.done}/${chk.all} です。先に手元の品物を確認しましょう ›</div>` : '';
+  return seg + pre + `<div class="note" style="margin:0 2px 8px">${hoMode === 'get' ? '渡した側がチェックすると「✓」になります' : 'タップで「渡した」をチェック。もう一度押すと取り消し。自分の分は「自分で保管」でチェック'}</div>` + html;
+}
+/* ===== 購入品チェック（受け渡しの前に、自分が買った物が手元にそろっているか確認） ===== */
+const CHECK = '#check'; // 受け渡しシートに「依頼者＝#check」として記録（GASの変更なし）
+const myBought = () => S.items.filter(it => owner(it) === S.me && bought(it));
+function checkProgress() { const l = myBought(); return { all: l.length, done: l.filter(it => hoDone(it, CHECK)).length }; }
+function renderCheck() {
+  const list = myBought().sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999) || a.place.localeCompare(b.place, 'ja'));
+  if (!list.length) return '<div class="empty">購入済みのものはまだありません<br><small>自分が担当で「購入完了」「一部購入」にしたものがここに出ます</small></div>';
+  const p = checkProgress();
+  const pts = list.reduce((a, it) => a + (it.qty ?? it.total ?? 0), 0);
+  const yenSum = list.reduce((a, it) => a + (priceOf(it) || 0) * (it.qty ?? it.total ?? 0), 0);
+  const who = it => {
+    if (it.status === '一部' && !it.alloc) return '<span style="color:var(--warn)">⚠️ 内訳が未定</span>';
+    return Object.keys(it.req || {}).map(m => [m, gotQty(it, m)]).filter(([, n]) => n > 0)
+      .map(([m, n]) => `${m === S.me ? '🏠自分' : esc(m)}${n}`).join('・');
+  };
+  return `<div class="ho"><div class="hh">📦 購入品チェック<span class="cnt ${p.done === p.all ? 'all' : ''}">${p.done === p.all ? '✓ ぜんぶ確認' : `${p.done}/${p.all}`}・${pts}点・${yen(yenSum)}</span></div>
+    ${list.map(it => {
+      const d = hoDone(it, CHECK), q = it.qty ?? it.total ?? 0;
+      return `<div class="hi ${d ? 'done' : ''}" onclick="toggleHo(${it.row},'${CHECK}','${esc(S.me)}')">
+        <span class="chk">${d ? '✓' : ''}</span>
+        <div style="min-width:0;flex:1"><div><b>${esc(it.circle)}</b> <span class="team">${esc(it.place)}</span></div>
+          <div class="item">${esc(it.item)}</div>
+          <div class="team">${who(it)}${it.status === '一部' ? `・一部購入 ${esc(q)}/${esc(it.total)}` : ''}</div>
+          ${noPrice(it) ? '<div class="warnline">💴 価格未入力</div>' : ''}</div>
+        <div style="text-align:right"><div class="n ${q > 1 ? 'reqn multi' : ''}">×${esc(q)}</div>
+          <button class="chip sm" style="margin-top:4px" onclick="event.stopPropagation();openActions(${it.row})">直す</button></div></div>`;
+    }).join('')}</div>
+    <div class="note" style="margin:8px 2px">手元にある品物をタップして✓。数が合わないときは「直す」から一部購入・内訳などを直してください</div>
+    ${p.done === p.all ? `<button class="btn pri" style="width:100%" onclick="setView('handover')">受け渡しへ ›</button>` : ''}`;
 }
 function toggleHo(row, to, giver) {
   const it = S.items.find(i => i.row === row);
@@ -1045,6 +1080,7 @@ async function decideWish(id, approve) {
 /* ===== 依頼物（自分が頼んだもの） ===== */
 const unitPrice = it => priceOf(it);
 function myRequests() { return S.items.filter(it => (it.req || {})[S.me] > 0); }
+let reqFilter = 'open';
 function renderRequests() {
   const mine = myRequests();
   if (!mine.length) return '<div class="empty">この日に依頼しているものはありません</div>';
@@ -1071,10 +1107,16 @@ function renderRequests() {
       <div style="text-align:right"><div class="n ${it.req[S.me] > 1 ? 'reqn multi' : ''}">×${esc(it.req[S.me])}</div>
       <span class="st ${esc(st)}" style="margin:4px 0 0">${esc(st)}</span></div></div>`;
   };
+  const seg = `<div class="seg">${[['open', `残り ${remain.length}`], ['done', `完了 ${closed.length}`], ['all', `ぜんぶ ${mine.length}`]].map(([v, l]) =>
+    `<button class="${reqFilter === v ? 'on' : ''}" onclick="reqFilter='${v}';render()">${l}</button>`).join('')}</div>`;
+  const sorted = l => l.slice().sort((a, b) => (owner(a) || '').localeCompare(owner(b) || '', 'ja') || a.place.localeCompare(b.place, 'ja'));
+  const doneBox = `<div class="ho"><div class="hh">完了したもの<span class="cnt ${closed.length ? 'all' : ''}">${closed.length}件</span></div>
+    ${closed.length ? sorted(closed).map(line).join('') : '<div class="hi item">完了したものはまだありません</div>'}</div>`;
+  if (reqFilter === 'done') return `<div class="ho"><div class="hh">代行してくれる人<span class="cnt">${mine.length}件</span></div>${sumRow}</div>` + seg + doneBox;
   return `<div class="ho"><div class="hh">代行してくれる人<span class="cnt">${mine.length}件 / ${new Set(mine.map(i => i.place + '|' + i.circle)).size}サークル</span></div>${sumRow}</div>
-    <div class="ho"><div class="hh">まだ残っている依頼物<span class="cnt ${remain.length ? '' : 'all'}">${remain.length ? remain.length + '件' : '✓ ぜんぶ完了'}</span></div>
+    ${seg}<div class="ho"><div class="hh">まだ残っている依頼物<span class="cnt ${remain.length ? '' : 'all'}">${remain.length ? remain.length + '件' : '✓ ぜんぶ完了'}</span></div>
       ${remain.length ? remain.sort((a, b) => (owner(a) || '').localeCompare(owner(b) || '', 'ja') || a.place.localeCompare(b.place, 'ja')).map(line).join('') : '<div class="hi item">残っているものはありません</div>'}</div>
-    ${closed.length ? `<div class="ho"><div class="hh">終わったもの<span class="cnt">${closed.length}件</span></div>${closed.map(line).join('')}</div>` : ''}`;
+    ${reqFilter === 'all' ? doneBox : ''}`;
 }
 
 /* ===== 銀行 ===== */
@@ -1400,9 +1442,9 @@ function phaseTabs(ph) {
   const team = myTeam() ? [['team', `チーム${myTeam()}`]] : [];
   return {
     pre: [req, ['oshi', '画像'], ['all', '全体'], ['mine', '自分（並び順）'], ['guide', '案内']],
-    morning: [['money', '所持金'], ...(S.isAdmin ? [['desk', '受付']] : []), ['mine', '自分'], ['people', 'イマココ'], ['guide', '案内']],
+    morning: [['money', '所持金'], ...(S.isAdmin ? [['desk', '受付(幹)']] : []), ['mine', '自分'], ['people', 'イマココ'], ['guide', '案内']],
     during: [['mine', '自分'], ...team, ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], req, ['log', 'ログ']],
-    after: [['handover', '受け渡し'], ['settle', '精算'], ['mine', '自分'], ['log', 'ログ'], ['guide', '案内']],
+    after: [['check', '購入品チェック'], ['handover', '受け渡し'], ['settle', '精算'], ['mine', '自分'], ['log', 'ログ'], ['guide', '案内']],
   }[ph];
 }
 // 選んでいる日の日付（「1日目_29日(火)」の29日。年月は欲しい！の締め切り＝前日21時から求める）
