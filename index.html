@@ -434,7 +434,12 @@ function renderItems() {
   if (sortMode) list = list.filter(it => !isClosed(it));
   if (view === 'mine') list = mySorted(list);
   else list.sort((a, b) => a.hall.localeCompare(b.hall, 'ja') || a.place.localeCompare(b.place, 'ja'));
-  if (!list.length) return '<div class="empty">表示するものがありません</div>';
+  const routeTools = sortMode && view === 'mine' ? `<div class="ho" style="padding:10px 12px">
+      <div class="team" style="margin-bottom:8px">comiket-route（非公式のルート作成ツール）で最短ルートを作って、その順番を取り込めます</div>
+      <div class="grid" style="margin-top:0"><button class="btn" onclick="copyForRoute()">① 配置をコピーして<br>サイトを開く</button>
+      <button class="btn pri" onclick="openRouteImport()">② 書き出した結果を<br>貼り付けて並べる</button></div></div>` : '';
+  if (!list.length) return routeTools + '<div class="empty">表示するものがありません</div>';
+  if (sortMode && view === 'mine') return routeTools + list.map(card).join('');
   if (view === 'team') {
     // メンバーごとにまとめる
     const by = {};
@@ -828,6 +833,53 @@ function tapCard(row) {
 }
 
 /* ===== 並び替え（≡をドラッグ、または▲▼） ===== */
+/* ===== comiket-route との連携（コピペ） ===== */
+// 配置番号を「ブロック・番号・a/b」に分解（全角半角・ハイフン・空白の揺れを吸収）
+function parsePlace(text) {
+  const t = String(text || '').normalize('NFKC').replace(/[\s\-ー－_"',、，]/g, '');
+  const m = t.match(/([A-Za-zぁ-んァ-ヶ])(\d{1,2})([abAB]{0,2})(?![0-9])/);
+  if (!m) return null;
+  return { block: m[1].toUpperCase(), num: String(Number(m[2])), sides: m[3].toLowerCase() };
+}
+function samePlace(a, b) {
+  if (!a || !b || a.block !== b.block || a.num !== b.num) return false;
+  if (!a.sides || !b.sides) return true;
+  return [...a.sides].some(c => b.sides.includes(c));
+}
+function myOpenItems() { return mySorted(S.items.filter(it => owner(it) === S.me && !isClosed(it))); }
+async function copyForRoute() {
+  const items = myOpenItems();
+  if (!items.length) return toast('未完了の担当がありません');
+  // 同じ配置は1行にまとめる
+  const seen = new Set(), lines = [];
+  items.forEach(it => { if (!seen.has(it.place)) { seen.add(it.place); lines.push(`${it.place} ${it.circle}`); } });
+  const text = lines.join('\n');
+  try { await navigator.clipboard.writeText(text); toast(`${lines.length}サークル分をコピーしました。サイトの一括登録に貼ってください`); }
+  catch (e) { showSheet(`<h3>この内容をコピーしてください</h3><textarea readonly>${esc(text)}</textarea>`); }
+  window.open('https://comiket-route.web.app/', '_blank', 'noopener');
+}
+function openRouteImport() {
+  showSheet(`<h3>ルートの順番を取り込む</h3>
+    <div class="item">comiket-route で書き出したチェックリスト（テキストまたはCSV）をそのまま貼ってください。上から順に、配置番号を読み取って並べます。</div>
+    <textarea id="routeText" placeholder="ここに貼り付け"></textarea>
+    <div class="grid"><button class="btn" onclick="closeSheet()">やめる</button><button class="btn pri" onclick="applyRoute()">この順に並べる</button></div>`);
+}
+function applyRoute() {
+  const text = document.getElementById('routeText').value;
+  const order = text.split(/\r?\n/).map(parsePlace).filter(Boolean);
+  if (!order.length) return toast('配置番号が見つかりませんでした');
+  const items = myOpenItems();
+  const used = new Set(), newKeys = [];
+  order.forEach(p => items.forEach(it => {
+    if (!used.has(it.key) && samePlace(parsePlace(it.place), p)) { used.add(it.key); newKeys.push(it.key); }
+  }));
+  const rest = items.filter(it => !used.has(it.key));
+  if (!newKeys.length) return toast('自分の担当と一致する配置がありませんでした');
+  S.myOrder = newKeys.concat(rest.map(it => it.key)).concat((S.myOrder || []).filter(k => !items.some(it => it.key === k)));
+  closeSheet(); sortMode = true; render();
+  toast(`${newKeys.length}件をルート順に並べました${rest.length ? `（一致しなかった${rest.length}件は最後）` : ''}。確認して「この順番で保存」`);
+}
+
 function startSort() { sortMode = true; selectMode = false; render(); toast('≡ をドラッグするか ▲▼ で並び替え'); }
 function currentKeys() { return [...document.querySelectorAll('#list .card')].map(c => c.dataset.key); }
 function moveBy(el, d) {
