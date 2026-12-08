@@ -34,7 +34,7 @@ const BANK_BUFFER = 20000; // 朝の確認で、必要額に上乗せして持�
 const DAY_SHEET_PATTERN = /^\d日目_/;
 // 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
 const DEFAULT_MEMBERS = ['やま', '銀閣', 'がが', '弟', 'カンタ', 'シキサカス', 'トム', '津野', 'じろ', 'あくあ', 'きつね'];
-const RESULT_COLS = ['状況', '実際の価格', '購入数', '移行先', '並び始め', '完了時刻', '更新者', '更新時刻', 'メモ', 'お品書き'];
+const RESULT_COLS = ['状況', '実際の価格', '購入数', '移行先', '並び始め', '完了時刻', '更新者', '更新時刻', 'メモ', 'お品書き', '内訳', 'ID'];
 const LOG_HEADER = ['日時', '日', '行', '操作', '対象', '実行者', '内容', '前の完了からの分', '並び時間(分)', '操作ID', 'ホール', '配置'];
 const CLOSED = ['購入済', '一部', '完売', '買わない'];
 
@@ -46,8 +46,9 @@ const FIELD_HEADERS = {
   status: '状況', actualPrice: '実際の価格', qty: '購入数', transfer: ['移行先', '振替先'],
   start: '並び始め', done: '完了時刻', updBy: '更新者', updAt: '更新時刻', memo: 'メモ',
   oshi: ['お品書き', 'おしながき'],
+  alloc: '内訳', iid: 'ID',
 };
-const RESULT_KEYS = ['status', 'actualPrice', 'qty', 'transfer', 'start', 'done', 'updBy', 'updAt', 'memo', 'oshi'];
+const RESULT_KEYS = ['status', 'actualPrice', 'qty', 'transfer', 'start', 'done', 'updBy', 'updAt', 'memo', 'oshi', 'alloc'];
 
 /* ========== 入口 ========== */
 
@@ -231,13 +232,36 @@ function fields_(header) {
 
 function itemKey_(place, circle, item) { return [place, circle, item].join('|'); }
 
+// 頒布物の固定ID：空欄の行に採番する（人が入力する必要はない）
+function newItemId_() { return 'i' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6); }
+function ensureIds_(sh, F, values) {
+  if (F.iid == null) return values;
+  const missing = [];
+  for (let r = 1; r < values.length; r++) {
+    const has = str_(values[r][F.circle]) || str_(values[r][F.item]);
+    if (has && !str_(values[r][F.iid])) missing.push(r);
+  }
+  if (!missing.length) return values;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const col = sh.getRange(2, F.iid + 1, values.length - 1, 1);
+    const cur = col.getValues();
+    missing.forEach(r => { if (!str_(cur[r - 1][0])) cur[r - 1][0] = newItemId_(); values[r][F.iid] = cur[r - 1][0]; });
+    col.setValues(cur);
+  } finally {
+    lock.releaseLock();
+  }
+  return values;
+}
+
 function getState_(day, me) {
   const ss = ss_();
   const days = daySheets_(ss);
   if (!day || days.indexOf(day) < 0) day = days[0];
   const sh = ss.getSheetByName(day);
-  const values = sh.getDataRange().getValues();
-  const F = fields_(values[0]);
+  const F = fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+  const values = ensureIds_(sh, F, sh.getDataRange().getValues());
   const at = (v, k) => (F[k] == null ? '' : v[F[k]]);
   const links = readLinks_(sh, F, values.length, day);
   // 黄色の塗りつぶし＝シャッター（スプシの運用ルール）。種類が空のときに使う
@@ -266,6 +290,7 @@ function getState_(day, me) {
       updBy: str_(at(v, 'updBy')), updAt: iso_(at(v, 'updAt')), memo: str_(at(v, 'memo')),
       oshi: str_(at(v, 'oshi')).split(/\s+/).filter(Boolean),
       links: links[r + 1] || [],
+      id: str_(at(v, 'iid')), alloc: parseAlloc_(at(v, 'alloc')),
     });
   }
   const mm = memberMap_();
@@ -360,7 +385,11 @@ function getHandover_(ss, day) {
   const out = {};
   if (!sh) return out;
   sh.getDataRange().getValues().slice(1).forEach(r => {
-    if (r[0] === day && r[5]) out[r[1] + '|' + r[3]] = { at: iso_(r[5]), by: str_(r[6]) };
+    if (r[0] === day && r[5]) {
+      const rec = { at: iso_(r[5]), by: str_(r[6]) };
+      out[r[1] + '|' + r[3]] = rec;
+      if (r[7]) out[str_(r[7]) + '|' + r[3]] = rec;
+    }
   });
   return out;
 }
@@ -369,15 +398,19 @@ function setHandover_(ss, member, op) {
   let sh = ss.getSheetByName(HANDOVER_SHEET);
   if (!sh) {
     sh = ss.insertSheet(HANDOVER_SHEET);
-    sh.getRange(1, 1, 1, 7).setValues([['日', '行', 'サークル', '依頼者', '購入者', '渡した時刻', '記録者']]).setFontWeight('bold');
+    sh.getRange(1, 1, 1, 8).setValues([['日', '行', 'サークル', '依頼者', '購入者', '渡した時刻', '記録者', 'ID']]).setFontWeight('bold');
   }
-  const vals = sh.getDataRange().getValues();
+  if (!str_(sh.getRange(1, 8).getValue())) sh.getRange(1, 8).setValue('ID').setFontWeight('bold');
+  const vals = sh.getRange(1, 1, sh.getLastRow(), 8).getValues();
   let idx = -1;
   for (let i = 1; i < vals.length; i++) {
-    if (vals[i][0] === op.day && Number(vals[i][1]) === Number(op.row) && vals[i][3] === op.to) { idx = i; break; }
+    if (vals[i][0] !== op.day || vals[i][3] !== op.to) continue;
+    const sameId = op.iid && str_(vals[i][7]) === String(op.iid);
+    const sameRow = !str_(vals[i][7]) && Number(vals[i][1]) === Number(op.row);
+    if (sameId || sameRow) { idx = i; break; }
   }
-  const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member];
-  if (idx > 0) sh.getRange(idx + 1, 1, 1, 7).setValues([rowVals]);
+  const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member, String(op.iid || '')];
+  if (idx > 0) sh.getRange(idx + 1, 1, 1, 8).setValues([rowVals]);
   else if (op.done) sh.appendRow(rowVals);
 }
 
@@ -615,9 +648,19 @@ function applyOps_(member, ops) {
     const cache = CacheService.getScriptCache();
     const logSh = ss.getSheetByName(LOG_SHEET);
     const ctxs = {};
+    let ledger = null; // 当日ログの操作ID（キャッシュが切れたときの台帳）
+    const seen = id => {
+      if (cache.get('op_' + id)) return true;
+      if (!ledger) {
+        const last = logSh.getLastRow();
+        const start = Math.max(2, last - 8000);
+        ledger = new Set(last >= 2 ? logSh.getRange(start, 10, last - start + 1, 1).getValues().map(r => str_(r[0])) : []);
+      }
+      return ledger.has(String(id));
+    };
     ops.forEach(op => {
       if (!op || !op.id) return;
-      if (cache.get('op_' + op.id)) { results.push({ id: op.id, ok: true, dup: true }); return; }
+      if (seen(op.id)) { results.push({ id: op.id, ok: true, dup: true }); return; }
       try {
         if (op.type === 'reorder') {
           saveOrder_(ss, member, op.day, op.keys);
@@ -634,7 +677,8 @@ function applyOps_(member, ops) {
         cache.put('op_' + op.id, '1', 21600);
         results.push({ id: op.id, ok: true });
       } catch (err) {
-        results.push({ id: op.id, ok: false, error: String((err && err.message) || err) });
+        const msg = String((err && err.message) || err);
+        results.push({ id: op.id, ok: false, error: msg, conflict: msg.indexOf('競合') === 0 });
       }
     });
     SpreadsheetApp.flush();
@@ -652,29 +696,57 @@ function dayCtx_(ss, ctxs, day) {
     if (!sh) throw new Error('シートがありません: ' + day);
     const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
     ctx = ctxs[day] = { sh, F: fields_(header) };
-    RESULT_KEYS.forEach(k => {
+    RESULT_KEYS.filter(k => k !== 'alloc').forEach(k => {
       if (ctx.F[k] == null) throw new Error('結果用の列がありません: ' + [].concat(FIELD_HEADERS[k])[0] + '（upgradeSheet を実行してください）');
     });
   }
   return ctx;
 }
 
+// 操作の対象行を探す。IDがあればIDで（並び替えで行が動いても安全）、なければ行番号で。
+// 見つけた行番号は op.row に入れ直す。サークル名・頒布物も照合して、違えば書き込まない
 function readRow_(ctx, op) {
   const { sh, F } = ctx;
-  const row = Number(op.row);
+  let row = Number(op.row);
+  if (op.iid && F.iid != null) {
+    if (!ctx.idMap) {
+      const ids = sh.getRange(2, F.iid + 1, Math.max(1, sh.getLastRow() - 1), 1).getValues();
+      ctx.idMap = {};
+      ids.forEach((r, i) => { const k = str_(r[0]); if (k) ctx.idMap[k] = i + 2; });
+    }
+    if (!ctx.idMap[op.iid]) throw new Error('この頒布物が見つかりません（行が削除された可能性）: ' + (op.circle || op.iid));
+    row = ctx.idMap[op.iid];
+  }
   if (!(row >= 2)) throw new Error('行番号が不正です');
   const v = sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0];
   if (op.circle != null && str_(v[F.circle]) !== String(op.circle)) {
-    throw new Error('行がずれています（並び替えされた可能性）: ' + op.circle);
+    throw new Error('行がずれています（サークル名が違います）: ' + op.circle);
   }
+  if (op.item != null && F.item != null && str_(v[F.item]) !== String(op.item)) {
+    throw new Error('行がずれています（頒布物が違います）: ' + op.circle + '「' + op.item + '」');
+  }
+  op.row = row;
   return v;
+}
+
+// 内訳（希望者別の購入数）: {"やま":1,"きつね":0}
+function parseAlloc_(v) {
+  if (!v) return null;
+  try { const o = JSON.parse(String(v)); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
 }
 
 function writeResult_(ctx, row, v, set) {
   const { sh, F } = ctx;
-  const idxs = RESULT_KEYS.map(k => F[k]);
+  Object.keys(set).forEach(k => {
+    if (F[k] == null) {
+      if (k === 'alloc' && set[k]) throw new Error('「内訳」列がありません（upgradeSheet を実行してください）');
+      delete set[k];
+    }
+  });
+  const keys = RESULT_KEYS.filter(k => F[k] != null);
+  const idxs = keys.map(k => F[k]);
   const minI = Math.min.apply(null, idxs), maxI = Math.max.apply(null, idxs);
-  if (maxI - minI + 1 === RESULT_KEYS.length) {
+  if (maxI - minI + 1 === keys.length) {
     const rowVals = v.slice(minI, maxI + 1);
     Object.keys(set).forEach(k => { rowVals[F[k] - minI] = set[k]; });
     sh.getRange(row, minI + 1, 1, rowVals.length).setValues([rowVals]);
@@ -707,6 +779,32 @@ function applyOne_(ss, ctxs, logSh, member, op) {
   };
   const toRequesters = text => requesters.forEach(m => notices.push({ kind: 'dm', to: m, text }));
 
+  // 競合の検出：自分が操作したあとに、別の人がこの行の状況を変えていたら止める（force で上書き）
+  const STATUS_OPS = ['start', 'done', 'partial', 'soldout', 'change', 'later', 'skip', 'transfer', 'reset', 'alloc'];
+  const lastAt = F.updAt != null ? v[F.updAt] : null, lastBy = F.updBy != null ? str_(v[F.updBy]) : '';
+  if (!op.force && STATUS_OPS.indexOf(op.type) >= 0 && lastAt instanceof Date && op.at &&
+      lastBy && lastBy !== member && lastAt.getTime() > new Date(op.at).getTime() + 1000) {
+    throw new Error(`競合: ${label} は ${lastBy} さんが ${Utilities.formatDate(lastAt, 'Asia/Tokyo', 'HH:mm')} に「${str_(v[F.status]) || '未'}」にしています`);
+  }
+  // 希望者（内訳の対象）：依頼数が1以上の人。自分も含む
+  const wanters = {};
+  members_().forEach(m => { if (F.m[m] != null && Number(v[F.m[m]]) > 0) wanters[m] = Number(v[F.m[m]]); });
+  const checkAlloc = (alloc, qty) => {
+    if (!alloc || typeof alloc !== 'object') return '';
+    const out = {};
+    let sum = 0;
+    Object.keys(alloc).forEach(k => {
+      const n = Math.floor(Number(alloc[k]) || 0);
+      if (n <= 0) return;
+      if (wanters[k] == null) throw new Error(`内訳の名前が依頼者にいません: ${k}`);
+      if (n > wanters[k]) throw new Error(`${k} さんの内訳が依頼数（${wanters[k]}）を超えています`);
+      out[k] = n; sum += n;
+    });
+    if (sum > qty) throw new Error(`内訳の合計（${sum}）が購入数（${qty}）を超えています`);
+    return Object.keys(out).length ? JSON.stringify(out) : '';
+  };
+  const allocText = j => { const o = parseAlloc_(j) || {}; return Object.keys(o).map(k => `${k}${o[k]}`).join('・'); };
+
   switch (op.type) {
     case 'start':
       set.start = at;
@@ -717,8 +815,10 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       set.status = '購入済';
       set.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : total;
       if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
+      set.alloc = '';
       finish();
-      logText = `購入完了 ${set.qty}点` + (set.actualPrice != null ? ` ¥${set.actualPrice}` : '');
+      const noPrice = set.actualPrice == null && !(num_(v[F.price]) > 0) && !(num_(v[F.actualPrice]) > 0);
+      logText = `購入完了 ${set.qty}点` + (set.actualPrice != null ? ` ¥${set.actualPrice}` : '') + (noPrice ? '（価格未入力）' : '');
       if (PROP.getProperty('NOTIFY_DONE') === '1') notices.push({ kind: 'channel', text: `✅ 購入 ${label} ${set.qty}点（${member}）` });
       if (PROP.getProperty('NOTIFY_REQUESTER_DONE') === '1') toRequesters(`✅ 依頼した ${label} を ${member} さんが購入しました`);
       break;
@@ -727,14 +827,26 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       set.status = '一部';
       set.qty = Number(op.qty) || 0;
       if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
+      set.alloc = checkAlloc(op.alloc, set.qty);
       finish();
-      logText = `一部購入 ${set.qty}/${total}点（要調整）`;
-      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）→ 分け方を決めてください` });
-      toRequesters(`⚠️ 依頼した ${label} は ${set.qty}/${total}点しか買えませんでした（${member}）。分け方はあとで相談します`);
+      logText = `一部購入 ${set.qty}/${total}点` + (set.alloc ? `（内訳 ${allocText(set.alloc)}）` : '（内訳は未定）');
+      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '→ 分け方を決めてください') });
+      toRequesters(`⚠️ 依頼した ${label} は ${set.qty}/${total}点しか買えませんでした（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '。分け方はあとで相談します'));
       break;
+    case 'alloc': {
+      if (str_(v[F.status]) !== '一部') throw new Error('内訳を決められるのは「一部購入」のときだけです');
+      set.alloc = checkAlloc(op.alloc, num_(v[F.qty]));
+      logText = '内訳 ' + (set.alloc ? allocText(set.alloc) : '（取り消し）');
+      if (set.alloc) {
+        notices.push({ kind: 'channel', text: `🧮 内訳決定 ${label}：${allocText(set.alloc)}（${member}）` });
+        toRequesters(`🧮 ${label} の分け方が決まりました：${allocText(set.alloc)}`);
+      }
+      break;
+    }
     case 'soldout':
       set.status = '完売';
       set.qty = 0;
+      set.alloc = '';
       finish();
       logText = '完売';
       notices.push({ kind: 'channel', text: `❌ 完売 ${label}（報告：${member}）` });
@@ -754,6 +866,7 @@ function applyOne_(ss, ctxs, logSh, member, op) {
     case 'skip':
       set.status = '買わない';
       set.qty = 0;
+      set.alloc = '';
       finish();
       logText = '買わない' + (op.memo ? `（${op.memo}）` : '');
       toRequesters(`🚫 依頼した ${label} は「買わない」になりました（${member}${op.memo ? '：' + op.memo : ''}）`);
@@ -774,6 +887,7 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       set.qty = '';
       set.start = '';
       set.done = '';
+      set.alloc = '';
       logText = '未に戻す';
       break;
     case 'memo':
@@ -1257,6 +1371,12 @@ function upgradeSheet() {
     if (!missing.length) return;
     if (sh.getMaxColumns() < lastCol + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), lastCol + missing.length - sh.getMaxColumns());
     sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setBackground('#e8f0fe').setFontWeight('bold');
+  });
+  // 頒布物の固定IDを採番（空欄のみ）
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const F = fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+    ensureIds_(sh, F, sh.getDataRange().getValues());
   });
 
   let ms = ss.getSheetByName(MEMBER_SHEET);

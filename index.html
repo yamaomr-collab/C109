@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v26'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v27'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -228,7 +228,7 @@ const CONFIG = {
 const REDIRECT_URI = location.origin + location.pathname;
 
 /* ===== 保存場所 ===== */
-const K = { authed: 'cm_authed', noPrompt: 'cm_noprompt', token: 'cm_token', exp: 'cm_exp', queue: 'cm_queue', day: 'cm_day', view: 'cm_view', state: 'cm_state_' };
+const K = { authed: 'cm_authed', noPrompt: 'cm_noprompt', token: 'cm_token', exp: 'cm_exp', queue: 'cm_queue', failed: 'cm_failed', day: 'cm_day', view: 'cm_view', state: 'cm_state_' };
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -239,6 +239,7 @@ const ls = {
 let token = null;
 let S = null;
 let queue = ls.get(K.queue, []);
+let failed = ls.get(K.failed, []);
 let view = ls.get(K.view, 'mine'); // mine | team | all | people | handover | log | guide
 let hoMode = 'give'; // give | get | all
 let oshiHall = 'all';
@@ -295,6 +296,11 @@ function login() {
 // ログインが切れても、最後に読み込んだ内容と未送信の操作は残す
 function logout() { ls.del(K.token); ls.del(K.exp); token = null; render(); }
 function daysLeft() { const e = ls.get(K.exp, 0); return token && e ? Math.floor((e - Date.now()) / 86400000) : null; }
+function failedBanner() {
+  if (!failed.length) return '';
+  const nc = failed.filter(f => f.conflict).length;
+  return `<div class="banner ng">送れなかった操作が ${failed.length}件あります${nc ? `（うち競合 ${nc}件）` : ''}<button onclick="openFailed()">確認する</button></div>`;
+}
 function loginBanner() {
   if (!token) return `<div class="banner ng">ログインが切れました。表示中の内容は前回のものです${queue.length ? `（未送信 ${queue.length}件はログイン後に送られます）` : ''}<button onclick="login()">再ログイン</button></div>`;
   const d = daysLeft();
@@ -339,9 +345,17 @@ async function flush() {
   try {
     const j = await api({ action: 'ops', ops: batch });
     const done = new Set();
-    j.results.forEach(r => { done.add(r.id); if (!r.ok) toast('反映できませんでした：' + r.error); });
+    const bad = [];
+    j.results.forEach(r => {
+      done.add(r.id);
+      if (!r.ok) {
+        const op = batch.find(o => o.id === r.id);
+        if (op) { bad.push(r); failed.push({ op, error: r.error, conflict: !!r.conflict, at: new Date().toISOString() }); }
+      }
+    });
     queue = queue.filter(o => !done.has(o.id));
     ls.set(K.queue, queue);
+    if (bad.length) { ls.set(K.failed, failed); toast(bad.some(r => r.conflict) ? '他の人の記録と食い違いました。上の帯から確認してください' : '送れなかった操作があります。上の帯から確認してください'); }
     syncErr = false;
     flushing = false;
     await refresh();
@@ -353,12 +367,43 @@ async function flush() {
   }
 }
 
+/* ===== 送れなかった操作 ===== */
+const OPNAME = { start: '並び始め', done: '購入完了', partial: '一部購入', alloc: '内訳', soldout: '完売', later: '後回し', change: '変更あり', skip: '買わない',
+  price: '価格', transfer: '分担を移行', reset: '未に戻す', memo: 'メモ', handover: '受け渡し', reorder: '並び順', shutter: 'シャッター' };
+function openFailed() {
+  if (!failed.length) return closeSheet();
+  showSheet(`<div class="act"><h3>送れなかった操作</h3>
+    <div class="note" style="margin-bottom:8px">「競合」は、あなたが押したあとに別の人が同じものを記録していた場合です。内容を確かめてから上書きするか、破棄してください。</div>
+    ${failed.map((f, i) => `<div class="ho" style="margin-bottom:8px"><div style="padding:10px">
+      <div><b>${esc(OPNAME[f.op.type] || f.op.type)}</b> ${esc(f.op.circle || '')} <span class="team">${esc(f.op.item || '')}</span> <span class="team">${hm(f.op.at)}・${esc(String(f.op.day || '').split('_')[0])}</span></div>
+      <div class="warnline">${f.conflict ? '⚔️ ' : '⚠️ '}${esc(f.error)}</div>
+      <div class="grid3" style="margin-top:8px">
+        <button class="btn" onclick="retryFailed(${i},false)">再送</button>
+        ${f.conflict ? `<button class="btn warn" onclick="retryFailed(${i},true)">上書き</button>` : '<span></span>'}
+        <button class="btn ng" onclick="dropFailed(${i})">破棄</button></div></div></div>`).join('')}
+    ${failed.length > 1 ? '<button class="btn" style="width:100%" onclick="dropFailed(-1)">ぜんぶ破棄</button>' : ''}</div>`);
+}
+function retryFailed(i, force) {
+  const f = failed[i]; if (!f) return;
+  if (force && !confirm('別の人の記録を、あなたの操作で上書きします。よろしいですか？')) return;
+  const op = Object.assign({}, f.op, { id: uid() }, force ? { force: true } : {});
+  failed.splice(i, 1); ls.set(K.failed, failed);
+  queue.push(op); ls.set(K.queue, queue);
+  if (S && op.day === S.day) applyLocal(op);
+  render(); openFailed(); flush();
+}
+function dropFailed(i) {
+  if (i < 0) { if (!confirm('送れなかった操作をぜんぶ破棄します')) return; failed = []; }
+  else failed.splice(i, 1);
+  ls.set(K.failed, failed); render(); openFailed(); refresh();
+}
+
 /* ===== 操作（押した瞬間に画面へ反映し、送信は裏で） ===== */
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
 function enqueue(item, type, extra) {
   const op = Object.assign({ id: uid(), day: S.day, type, at: new Date().toISOString() },
-    item ? { row: item.row, circle: item.circle } : {}, extra || {});
+    item ? { row: item.row, iid: item.id || '', circle: item.circle, item: item.item } : {}, extra || {});
   queue.push(op); ls.set(K.queue, queue);
   applyLocal(op);
   ls.set(K.state + S.day, S);
@@ -377,26 +422,33 @@ function applyLocal(op) {
     });
     return;
   }
-  if (op.type === 'handover') { S.handover = S.handover || {}; if (op.done) S.handover[op.row + '|' + op.to] = { at: op.at }; else delete S.handover[op.row + '|' + op.to]; return; }
-  const it = S.items.find(i => i.row === op.row);
+  if (op.type === 'handover') { S.handover = S.handover || {}; const k = (op.iid || op.row) + '|' + op.to; if (op.done) S.handover[k] = { at: op.at }; else { delete S.handover[k]; delete S.handover[op.row + '|' + op.to]; } return; }
+  const it = findItem(op);
   if (!it) return;
   switch (op.type) {
     case 'start': it.start = op.at; it.status = '未'; break;
-    case 'done': it.status = '購入済'; it.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : it.total; it.done = op.at;
+    case 'done': it.alloc = null; it.status = '購入済'; it.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : it.total; it.done = op.at;
       if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
-    case 'partial': it.status = '一部'; it.qty = Number(op.qty); it.done = op.at;
+    case 'partial': it.status = '一部'; it.qty = Number(op.qty); it.done = op.at; it.alloc = cleanAlloc(op.alloc);
       if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
+    case 'alloc': it.alloc = cleanAlloc(op.alloc); break;
     case 'soldout': it.status = '完売'; it.qty = 0; it.done = op.at; break;
     case 'later': it.status = '後回し'; break;
     case 'change': it.status = '変更あり'; it.memo = op.memo; break;
     case 'skip': it.status = '買わない'; it.qty = 0; it.done = op.at; break;
     case 'price': it.actualPrice = Number(op.price); break;
     case 'transfer': it.transfer = op.to === it.buyer ? '' : op.to; break;
-    case 'reset': it.status = '未'; it.qty = null; it.start = ''; it.done = ''; break;
+    case 'reset': it.status = '未'; it.qty = null; it.start = ''; it.done = ''; it.alloc = null; break;
     case 'memo': it.memo = op.memo; break;
   }
   it._pending = true;
 }
+function findItem(op) { return (op.iid && S.items.find(i => i.id === op.iid)) || S.items.find(i => i.row === op.row && (!op.iid || !i.id)); }
+function cleanAlloc(a) { if (!a) return null; const o = {}; Object.keys(a).forEach(k => { const n = Number(a[k]) || 0; if (n > 0) o[k] = n; }); return Object.keys(o).length ? o : null; }
+function allocSum(it) { return Object.values(it.alloc || {}).reduce((a, n) => a + n, 0); }
+// 一部購入で、内訳が決まっていれば その人の数、決まっていなければ null
+function gotQty(it, m) { if (it.status !== '一部') return (it.req || {})[m] || 0; if (!((it.qty || 0) > 0)) return 0; return it.alloc ? (it.alloc[m] || 0) : null; }
+const noPrice = it => it.status === '購入済' || (it.status === '一部' && (it.qty || 0) > 0) ? priceOf(it) == null : false;
 function reapplyQueue() { if (S) queue.forEach(applyLocal); }
 
 /* ===== 表示の部品 ===== */
@@ -461,7 +513,7 @@ function render() {
   const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ['log', 'ログ'], ['guide', '案内']];
   app.innerHTML = `
   <header>
-    ${loginBanner()}
+    ${loginBanner()}${failedBanner()}
     <div class="top"><span class="me">${esc(S.me)}</span>${myTeam() ? `<span class="team">チーム${esc(myTeam())}</span>` : ''}
       <select id="daySel" class="daysel">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span>
@@ -578,9 +630,10 @@ function card(it) {
       ${it.oshi && it.oshi.length ? '<span class="tag oshi">お品書き</span>' : ''}${it.links && it.links.length ? '<span class="tag link">🔗リンク</span>' : ''}</div>
     <div class="circle">${esc(it.circle)}</div>
     <div class="item">${esc(it.item)}</div>
-    <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${p == null ? '価格未定' : yen(p)}</span>
+    <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${noPrice(it) ? '💴価格未入力' : p == null ? '価格未定' : yen(p)}</span>
       <span class="qty ${(it.total || 0) > 1 ? 'multi' : ''}">× ${esc(it.total ?? 0)}</span>
       <span class="st ${esc(st)}">${esc(st)}${isClosed(it) && it.done ? ' ' + hm(it.done) : ''}</span></div>
+    ${it.status === '一部' ? `<div class="who" style="color:var(--warn)">${it.alloc ? '内訳：' + esc(Object.entries(it.alloc).map(([m, n]) => m + n).join('・')) + (allocSum(it) < it.qty ? `（未配分 ${it.qty - allocSum(it)}）` : '') : '⚠️ 内訳が未定'}</div>` : ''}
     <div class="who">担当 <b>${esc(it.buyer || '未定')}</b>${it.transfer ? ` → 移行 <b>${esc(it.transfer)}</b>` : ''}${it.memo ? ` ／ ${esc(it.memo)}` : ''}</div>
     </div></div>
   </div>`;
@@ -752,7 +805,7 @@ function typeTag(t) {
 }
 
 /* ===== 戦利品の受け渡し ===== */
-function hoDone(row, to) { return !!(S.handover || {})[row + '|' + to]; }
+function hoDone(it, to) { const h = S.handover || {}; return !!((it.id && h[it.id + '|' + to]) || h[it.row + '|' + to]); }
 function bought(it) { return ['購入済', '一部'].includes(it.status); }
 // 渡す側から見た一覧 { 相手: [{it, n}] }
 function hoGroups(filterFn, keyFn) {
@@ -762,7 +815,9 @@ function hoGroups(filterFn, keyFn) {
       const giver = owner(it);
       if (!giver || m === giver || !filterFn(giver, m)) return;
       const k = keyFn(giver, m);
-      (g[k] = g[k] || []).push({ it, n, to: m, giver });
+      const got = gotQty(it, m);
+      if (got === 0) return; // 内訳で0個になった人には渡すものなし
+      (g[k] = g[k] || []).push({ it, n: got == null ? n : got, to: m, giver, tbd: got == null });
     });
   });
   return g;
@@ -781,18 +836,19 @@ function renderHandover() {
   const myOnly = hoMode === 'give';
   const html = keys.map(k => {
     const list = groups[k];
-    const done = list.filter(x => hoDone(x.it.row, x.to)).length;
-    const pts = list.reduce((a, x) => a + (x.it.status === '一部' ? 0 : x.n), 0);
-    const yenSum = list.reduce((a, x) => a + (x.it.status === '一部' ? 0 : (priceOf(x.it) || 0) * x.n), 0);
+    const done = list.filter(x => hoDone(x.it, x.to)).length;
+    const pts = list.reduce((a, x) => a + (x.tbd ? 0 : x.n), 0);
+    const yenSum = list.reduce((a, x) => a + (x.tbd ? 0 : (priceOf(x.it) || 0) * x.n), 0);
     return `<div class="ho"><div class="hh">${esc(title(k))}<span class="cnt ${done === list.length ? 'all' : ''}">${done === list.length ? '✓ 完了' : `${done}/${list.length}`}・${pts}点・${yen(yenSum)}</span></div>
       ${list.map(x => {
-        const d = hoDone(x.it.row, x.to);
+        const d = hoDone(x.it, x.to);
         const canTap = hoMode !== 'get' || S.isAdmin;
         return `<div class="hi ${d ? 'done' : ''}" ${canTap ? `onclick="toggleHo(${x.it.row},'${esc(x.to)}','${esc(x.giver)}')"` : ''}>
           <span class="chk">${d ? '✓' : ''}</span>
           <div style="min-width:0"><div><b>${esc(x.it.circle)}</b> <span class="team">${esc(x.it.place)}</span></div>
             <div class="item">${esc(x.it.item)}</div>
-            ${x.it.status === '一部' ? `<div class="warnline">⚠️ 一部購入（${esc(x.it.qty)}/${esc(x.it.total)}点）：分け方を決めてから渡す</div>` : ''}</div>
+            ${x.tbd ? `<div class="warnline">⚠️ 一部購入（${esc(x.it.qty)}/${esc(x.it.total)}点）：分け方を決めてから渡す</div>` : x.it.status === '一部' ? `<div class="team">一部購入・内訳で ${esc(x.n)}点</div>` : ''}
+            ${noPrice(x.it) ? '<div class="warnline">💴 価格未入力</div>' : ''}</div>
           <span class="n ${x.n > 1 ? 'reqn multi' : ''}">×${esc(x.n)}</span></div>`;
       }).join('')}</div>`;
   }).join('');
@@ -801,11 +857,9 @@ function renderHandover() {
 function toggleHo(row, to, giver) {
   const it = S.items.find(i => i.row === row);
   if (!it) return;
-  const done = !hoDone(row, to);
-  S.handover = S.handover || {};
-  if (done) S.handover[row + '|' + to] = { at: new Date().toISOString(), by: S.me };
-  else delete S.handover[row + '|' + to];
-  const op = { id: uid(), day: S.day, type: 'handover', row, circle: it.circle, to, giver, done, at: new Date().toISOString() };
+  const done = !hoDone(it, to);
+  const op = { id: uid(), day: S.day, type: 'handover', row, iid: it.id || '', circle: it.circle, item: it.item, to, giver, done, at: new Date().toISOString() };
+  applyLocal(op);
   queue.push(op); ls.set(K.queue, queue); ls.set(K.state + S.day, S);
   render(); flush();
 }
@@ -1018,20 +1072,23 @@ function bankCalc() {
     if (p == null) tbd++; else need += p * (it.status === '一部' || it.status === '購入済' ? (it.qty ?? it.total ?? 0) : (it.total || 0));
   });
   // 終了後：差し引き
-  let advanced = 0, owe = 0; const pend = [];
+  let advanced = 0, owe = 0; const pend = [], nop = [];
   S.items.forEach(it => {
     const p = unitPrice(it) || 0;
-    if (it.status === '一部') { if (owner(it) === me || (it.req || {})[me]) pend.push(it); return; }
-    if (it.status !== '購入済') return;
-    Object.entries(it.req || {}).forEach(([m, n]) => {
-      if (m === owner(it)) return;               // 自分で買った自分の分は精算に関係なし
+    const involved = owner(it) === me || (it.req || {})[me];
+    if (!bought(it)) return;
+    if (involved && noPrice(it)) nop.push(it);
+    if (it.status === '一部' && !it.alloc) { if (involved && (it.qty || 0) > 0) pend.push(it); return; }
+    Object.keys(it.req || {}).forEach(m => {
+      const n = gotQty(it, m);
+      if (!n || m === owner(it)) return;         // 自分で買った自分の分は精算に関係なし
       if (owner(it) === me) advanced += p * n;   // 他の人の分を立て替えた
       if (m === me) owe += p * n;                // 他の人が自分の分を買ってくれた
     });
   });
   const openReq = myRequests().filter(it => !isClosed(it)).length;
   const openMine = S.items.filter(it => owner(it) === me && !isClosed(it)).length;
-  return { need, tbd, advanced, owe, net: owe - advanced, pend, openReq, openMine };
+  return { need, tbd, advanced, owe, net: owe - advanced, pend, nop, openReq, openMine };
 }
 async function bankConfirm(need) {
   if (!navigator.onLine) return toast('オフラインのため送れません');
@@ -1062,7 +1119,10 @@ function renderBank() {
       <div class="bankrow"><span>自分が頼んだ分（他の人が買ってくれた）</span><b>${yen(c.owe)}</b></div>
       <div class="bankrow"><span>他の人の分を立て替えた</span><b>− ${yen(c.advanced)}</b></div>
       <div class="bankrow total ${pay ? 'pay' : 'get'}"><span>${zero ? '精算なし' : pay ? '銀行に払う' : '銀行から受け取る'}</span><b>${yen(Math.abs(c.net))}</b></div>
-      ${c.pend.length ? `<div class="warnline" style="margin-top:8px">⚠️ 一部しか買えなかったものが ${c.pend.length}件あり、この計算には入っていません（分け方が決まったら幹部が調整）</div>` : ''}
+      ${c.pend.length ? `<div class="warnline" style="margin-top:8px">⚠️ 一部しか買えず、内訳が未定のものが ${c.pend.length}件あります（この計算には入っていません）</div>
+        ${c.pend.map(it => `<div class="hi" onclick="openAlloc(${it.row})"><b>${esc(it.circle)}</b><span class="item">${esc(it.item)} ${esc(it.qty)}/${esc(it.total)}点</span><span class="n">内訳 ›</span></div>`).join('')}` : ''}
+      ${c.nop.length ? `<div class="warnline" style="margin-top:8px">💴 価格未入力のものが ${c.nop.length}件あります（0円で計算しています）</div>
+        ${c.nop.map(it => `<div class="hi" onclick="openActions(${it.row})"><b>${esc(it.circle)}</b><span class="item">${esc(it.item)}</span><span class="n">${owner(it) === S.me ? '入力 ›' : esc(owner(it)) + 'さん'}</span></div>`).join('')}` : ''}
       <div class="team" style="margin-top:8px">自分で買った自分の分は含みません。完売・買わないは0円です</div>
     </div></div>`;
   let adminList = '';
@@ -1277,6 +1337,7 @@ function openActions(row) {
       <button class="btn" onclick="openTransfer([${row}])">分担を移行</button>
       <button class="btn" onclick="act(${row},'memo')">メモ</button>
       <button class="btn" onclick="act(${row},'reset')">未に戻す</button>
+      ${it.status === '一部' ? `<button class="btn warn" onclick="openAlloc(${row})">内訳${it.alloc ? 'を変更' : 'を決める'}</button>` : ''}
     </div></div>`);
 }
 
@@ -1288,11 +1349,11 @@ function act(row, type) {
     if (price === '') return toast('価格を入力してください');
     enqueue(it, 'price', { price: Number(price) });
   } else if (type === 'done') {
-    if (priceOf(it) == null && price === '') return toast('価格未定です。実際の価格を入れてください');
+    if (priceOf(it) == null && price === '') toast('価格未入力のまま完了にしました。あとで入れてください');
     enqueue(it, 'done', { qty: qty === '' ? null : Number(qty), price: price === '' ? null : Number(price) });
   } else if (type === 'partial') {
     if (qty === '' || Number(qty) >= (it.total || 0)) return toast('買えた数（合計より少ない数）を入れてください');
-    enqueue(it, 'partial', { qty: Number(qty), price: price === '' ? null : Number(price) });
+    return openAlloc(row, { qty: Number(qty), price: price === '' ? null : Number(price) });
   } else if (type === 'soldout') {
     if (!confirm(`「${it.circle}」を完売にして、Discordと依頼した人に通知します`)) return;
     enqueue(it, 'soldout');
@@ -1312,8 +1373,47 @@ function act(row, type) {
     enqueue(it, type);
   }
   closeSheet();
+  if (type === 'done' && priceOf(it) == null && price === '') return;
   toast({ start: '並び始めを記録', done: '購入完了', partial: '一部購入（要調整）', soldout: '完売を通知', later: '後回しにしました', change: '相談を送りました',
     skip: '買わないにしました', price: '価格を保存', memo: 'メモを保存', reset: '未に戻しました' }[type]);
+}
+
+// 一部購入の内訳（希望者ごとの数）。pre があれば「一部購入」の記録と一緒に送る
+function openAlloc(row, pre) {
+  const it = S.items.find(i => i.row === row);
+  if (!it) return;
+  const qty = pre ? pre.qty : (it.qty || 0);
+  const cur = pre ? {} : (it.alloc || {});
+  const reqs = Object.entries(it.req || {}).filter(([, n]) => n > 0);
+  showSheet(`<div class="act"><h3>内訳：${esc(it.circle)}</h3>
+    <div class="aitem">${esc(it.item)}　買えた数 <b>${esc(qty)}</b> / ${esc(it.total)}点</div>
+    <div class="note" style="margin:6px 0">誰に何個渡すか。決まっていなければ空のままでOK（じゃんけん後に入れられます）</div>
+    ${reqs.map(([m, n]) => `<div class="qp" style="grid-template-columns:1fr 110px;align-items:center"><span><b>${esc(m)}</b> <span class="team">依頼 ${esc(n)}</span></span>
+      <input class="falloc" data-m="${esc(m)}" type="number" inputmode="numeric" min="0" max="${esc(n)}" value="${cur[m] != null ? esc(cur[m]) : ''}" oninput="allocHint(${qty})"></div>`).join('')}
+    <div id="allocHint" class="team" style="margin:6px 0"></div>
+    <div class="grid3 abtn" style="grid-template-columns:1fr 1fr">
+      <button class="btn warn" onclick="saveAlloc(${row},${pre ? 'true' : 'false'},${qty},${pre && pre.price != null ? pre.price : 'null'})">${pre ? '一部購入を記録' : '内訳を保存'}</button>
+      ${pre ? `<button class="btn" onclick="saveAlloc(${row},true,${qty},${pre.price != null ? pre.price : 'null'},true)">内訳はあとで</button>` : `<button class="btn" onclick="closeSheet()">やめる</button>`}
+    </div></div>`);
+  allocHint(qty);
+}
+function readAlloc() { const o = {}; document.querySelectorAll('.falloc').forEach(el => { const n = Number(el.value) || 0; if (n > 0) o[el.dataset.m] = n; }); return o; }
+function allocHint(qty) {
+  const sum = Object.values(readAlloc()).reduce((a, n) => a + n, 0);
+  const el = document.getElementById('allocHint'); if (!el) return;
+  el.textContent = `配分 ${sum} / ${qty}点` + (sum > qty ? '（多すぎます）' : sum < qty ? `（未配分 ${qty - sum}）` : '（ぴったり）');
+  el.style.color = sum > qty ? 'var(--ng)' : '';
+}
+function saveAlloc(row, isPartial, qty, price, later) {
+  const it = S.items.find(i => i.row === row);
+  const alloc = later ? {} : readAlloc();
+  const sum = Object.values(alloc).reduce((a, n) => a + n, 0);
+  if (sum > qty) return toast('内訳の合計が買えた数を超えています');
+  for (const [m, n] of Object.entries(alloc)) if (n > ((it.req || {})[m] || 0)) return toast(`${m} さんの数が依頼数を超えています`);
+  if (isPartial) enqueue(it, 'partial', { qty, price, alloc });
+  else enqueue(it, 'alloc', { alloc });
+  closeSheet();
+  toast(isPartial ? (sum ? '一部購入と内訳を記録' : '一部購入を記録（内訳はあとで）') : '内訳を保存');
 }
 
 function openTransfer(rows) {
