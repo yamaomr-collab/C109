@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v29'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v30'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -535,7 +535,9 @@ function render() {
 function verLine() {
   const sv = S && S.serverVersion;
   const mismatch = sv != null && sv !== APP_VERSION;
-  return `<div class="ver ${mismatch ? 'ng' : ''}">画面 v${APP_VERSION} ／ サーバー ${sv != null ? 'v' + sv : '旧版'}${mismatch || sv == null ? (S && S.isAdmin ? '<br>⚠️ 画面とサーバーの版が違います。GASの更新（新バージョンでデプロイ）を確認してください' : '') : ''}</div>`;
+  return `<div class="ver ${mismatch ? 'ng' : ''}">画面 v${APP_VERSION} ／ サーバー ${sv != null ? 'v' + sv : '旧版'}${mismatch || sv == null ? (S && S.isAdmin ? '<br>⚠️ ' + (sv == null || Number(sv) < Number(APP_VERSION)
+    ? 'サーバー（GAS）が古いです。Code.gs を貼り替えて「新バージョン」でデプロイしてください'
+    : '画面が古いです。右上の「⟳更新」を押してください') : '') : ''}</div>`;
 }
 
 function renderBar() {
