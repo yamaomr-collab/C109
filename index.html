@@ -56,6 +56,11 @@
   .ho .hi.done .chk { background: var(--ok); border-color: var(--ok); color: #fff; }
   .ho .hi .n { margin-left: auto; font-weight: 800; white-space: nowrap; }
   .warnline { color: var(--warn); font-size: 12px; }
+  .tag.crowd { background: #5a2a1a; color: #ffc4a8; }
+  .crowd { margin-top: 8px; background: #2c1c16; border: 1px solid #5a2a1a; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #ffd9c7; }
+  .crowd div { margin-top: 4px; } .crowd .clabel { display: inline-block; min-width: 54px; color: #ff9f7a; font-weight: 700; margin-right: 6px; }
+  .ver { text-align: center; font-size: 11px; color: var(--sub); margin: 24px 0 8px; }
+  .ver.ng { color: var(--warn); }
   .ok-t { color: var(--ok); }
   .bankrow { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; font-size: 14px; color: var(--sub); }
   .bankrow b { color: var(--text); font-size: 16px; }
@@ -156,6 +161,7 @@
 <input id="fileIn" type="file" accept="image/*" style="display:none">
 <script>
 /* ===== 設定 ===== */
+const APP_VERSION = 8; // 更新のたびに1つ上げる（sw.js の CACHE、Code.gs の SERVER_VERSION も同じ番号に）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -398,10 +404,16 @@ function render() {
       <button class="chip sm ${onlyOpen ? 'on' : ''}" onclick="onlyOpen=!onlyOpen;render()">${onlyOpen ? '✓ ' : ''}未完了のみ</button>
       <button class="chip sm" style="margin-left:auto" onclick="prefetchOshi()">📥 お品書きを端末に保存</button></div>` : ''}
   </header>
-  <main id="list">${body}</main>
+  <main id="list">${body}${verLine()}</main>
   ${renderBar()}`;
   document.getElementById('daySel').onchange = e => changeDay(e.target.value);
   if (sortMode) bindDrag();
+}
+
+function verLine() {
+  const sv = S && S.serverVersion;
+  const mismatch = sv != null && sv !== APP_VERSION;
+  return `<div class="ver ${mismatch ? 'ng' : ''}">画面 v${APP_VERSION} ／ サーバー ${sv != null ? 'v' + sv : '旧版'}${mismatch || sv == null ? (S && S.isAdmin ? '<br>⚠️ 画面とサーバーの版が違います。GASの更新（新バージョンでデプロイ）を確認してください' : '') : ''}</div>`;
 }
 
 function renderBar() {
@@ -444,7 +456,7 @@ function card(it) {
     <div class="wrap">${handle}<div class="body">
     <div class="meta">${typeTag(it.type)}
       <span>${esc(it.hall)}</span><span><b style="color:var(--text)">${esc(it.place)}</b></span>
-      ${it.oshi && it.oshi.length ? '<span class="tag oshi">お品書き</span>' : ''}${it.links && it.links.length ? '<span class="tag link">🔗リンク</span>' : ''}</div>
+      ${it.oshi && it.oshi.length ? '<span class="tag oshi">お品書き</span>' : ''}${it.links && it.links.length ? '<span class="tag link">🔗リンク</span>' : ''}${(it.crowd || []).length ? '<span class="tag crowd">⚠️混雑</span>' : ''}</div>
     <div class="circle">${esc(it.circle)}</div>
     <div class="item">${esc(it.item)}</div>
     <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${p == null ? '価格未定' : yen(p)}</span>
@@ -878,9 +890,10 @@ function openActions(row) {
   const imgs = (it.oshi || []).map(u => `<img src="${esc(u)}" loading="lazy" onclick="viewImg('${esc(u)}')">`).join('');
   showSheet(`
     <h3>${esc(it.circle)}</h3>
-    <div class="item">${esc(it.place)}（${esc(it.hall)}）　${esc(it.item)}</div>
+    <div class="item">${esc(it.place)}${it.hall ? `（${esc(it.hall)}）` : ''}　${esc(it.item)}</div>
     <div class="req">依頼：${reqTxt || 'なし'}　合計 <span class="reqn ${(it.total || 0) > 1 ? 'multi' : ''}">${esc(it.total ?? 0)}点</span>　${p == null ? '<b style="color:var(--warn)">価格未定</b>' : yen(p)}</div>
     ${it.note ? `<div class="req">備考：${esc(it.note)}</div>` : ''}
+    ${(it.crowd || []).length ? `<div class="crowd"><b>⚠️ 混雑の記録</b>${it.crowd.map(c => `<div><span class="clabel">${esc(c.label)}</span>${esc(c.text)}</div>`).join('')}</div>` : ''}
     ${linkBtns ? `<div class="links">${linkBtns}</div>` : ''}
     <div class="oshis">${imgs}<button class="chip" style="height:120px;border-radius:10px;min-width:96px" onclick="pickOshi(${row})">📷 写真・<br>スクショ<br>から追加</button></div>
     <div class="field"><input id="fUrl" type="url" inputmode="url" placeholder="Xの投稿URLなどを貼る（空ならリンクから）"><button class="chip" style="white-space:nowrap" onclick="fetchOshi(${row})">🔗 取り込む</button></div>

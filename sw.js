@@ -1,5 +1,5 @@
 // 画面ファイルとお品書き画像をスマホに保存して、圏外でも開けるようにする
-const CACHE = 'comike-proto-v7';
+const CACHE = 'comike-proto-v8';
 const IMG_CACHE = 'comike-oshi-v1';
 
 self.addEventListener('install', e => {

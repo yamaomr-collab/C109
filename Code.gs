@@ -13,6 +13,7 @@
  *   OSHI_FOLDER_ID         … お品書き画像の保存先フォルダ（初回アップロード時に自動作成）
  */
 
+const SERVER_VERSION = 8; // 画面（index.html）の APP_VERSION と合わせて上げる
 const PROP = PropertiesService.getScriptProperties();
 const LOG_SHEET = '当日ログ';
 const MEMBER_SHEET = 'メンバー';
@@ -180,6 +181,19 @@ function daySheets_(ss) {
   return ss.getSheets().map(s => s.getName()).filter(n => DAY_SHEET_PATTERN.test(n));
 }
 
+// 配置の先頭（東・西・南）からホールを推定（ホール列が空のとき）
+function hallFromPlace_(place) {
+  const c = String(place || '').trim().charAt(0);
+  return '東西南'.indexOf(c) >= 0 && c ? c : '';
+}
+function isYellow_(hex) {
+  const m = String(hex || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return false;
+  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
+  // 黄色系（濃い黄色〜薄い黄色）：赤と緑が近く、青が低い
+  return r >= 200 && g >= 180 && Math.abs(r - g) <= 45 && b <= Math.min(r, g) - 30;
+}
+
 function firstLine_(h) { return String(h).split('\n')[0].trim(); }
 
 function members_() { return memberMap_().names; }
@@ -210,6 +224,10 @@ function getState_(day, me) {
   const F = fields_(values[0]);
   const at = (v, k) => (F[k] == null ? '' : v[F[k]]);
   const links = readLinks_(sh, F, values.length, day);
+  // 黄色の塗りつぶし＝シャッター（スプシの運用ルール）。種類が空のときに使う
+  const bgs = F.place != null && values.length > 1 ? sh.getRange(2, F.place + 1, values.length - 1, 1).getBackgrounds() : [];
+  // 混雑の記録（見出しが「混雑」で始まる列をすべて）
+  const crowdCols = values[0].map((h, i) => ({ i, label: firstLine_(h) })).filter(c => c.label.indexOf('混雑') === 0);
   const items = [];
   for (let r = 1; r < values.length; r++) {
     const v = values[r];
@@ -224,7 +242,9 @@ function getState_(day, me) {
       place, circle, item,
       price: num_(at(v, 'price')), total: num_(at(v, 'total')),
       buyer: str_(at(v, 'buyer')), priority: str_(at(v, 'priority')), order: num_(at(v, 'order')),
-      note: str_(at(v, 'note')), hall: str_(at(v, 'hall')), type: str_(at(v, 'type')), req,
+      note: str_(at(v, 'note')), hall: str_(at(v, 'hall')) || hallFromPlace_(place),
+      type: str_(at(v, 'type')) || (isYellow_(bgs[r - 1] && bgs[r - 1][0]) ? 'シャッター' : ''), req,
+      crowd: crowdCols.map(c => ({ label: c.label.replace(/^混雑(対応)?(記録|状況)?/, '').replace(/[（）()]/g, '') || c.label, text: str_(v[c.i]) })).filter(c => c.text),
       status: str_(at(v, 'status')) || '未', actualPrice: num_(at(v, 'actualPrice')), qty: num_(at(v, 'qty')),
       transfer: str_(at(v, 'transfer')), start: iso_(at(v, 'start')), done: iso_(at(v, 'done')),
       updBy: str_(at(v, 'updBy')), updAt: iso_(at(v, 'updAt')), memo: str_(at(v, 'memo')),
@@ -242,7 +262,7 @@ function getState_(day, me) {
     bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
     log: recentLog_(ss, 40),
     latest: latestByMember_(ss, day, mm.team),
-    serverTime: new Date().toISOString(),
+    serverTime: new Date().toISOString(), serverVersion: SERVER_VERSION,
   };
 }
 
