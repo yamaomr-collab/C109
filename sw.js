@@ -1,5 +1,6 @@
-// 画面ファイルをスマホに保存して、圏外でも開けるようにする
-const CACHE = 'comike-proto-v1';
+// 画面ファイルとお品書き画像をスマホに保存して、圏外でも開けるようにする
+const CACHE = 'comike-proto-v6';
+const IMG_CACHE = 'comike-oshi-v1';
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html'])));
@@ -8,16 +9,29 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== IMG_CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // GASへの通信には触らない
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  // お品書き画像（Googleドライブ）は一度見たら端末に保存
+  if (req.destination === 'image' && /(^|\.)drive\.google\.com$|googleusercontent\.com$/.test(url.hostname)) {
+    e.respondWith(caches.open(IMG_CACHE).then(async c => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      try { const r = await fetch(req); c.put(req, r.clone()); return r; } catch (err) { return hit || Response.error(); }
+    }));
+    return;
+  }
+
+  if (url.origin !== location.origin) return; // GASへの通信には触らない
   e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
-    return hit || net; // 保存済みを即表示し、裏で最新に更新
+    const hit = await c.match(req, { ignoreSearch: true });
+    const net = fetch(req).then(r => { if (r.ok) c.put(req, r.clone()); return r; }).catch(() => hit);
+    return hit || net;
   }));
 });

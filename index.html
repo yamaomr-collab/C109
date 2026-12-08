@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -10,7 +9,7 @@
   :root {
     --bg: #12151c; --panel: #1e2330; --panel2: #262c3b; --line: #353c4f;
     --text: #eef1f7; --sub: #9aa3b8; --accent: #5b8cff;
-    --ok: #2fb380; --ng: #e5484d; --warn: #f0a020; --shutter: #f5c518;
+    --ok: #2fb380; --ng: #e5484d; --warn: #f0a020; --shutter: #f5c518; --wall: #ff8a3d;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -20,19 +19,55 @@
     padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
   .top { display: flex; align-items: center; gap: 8px; }
   .me { font-weight: 700; }
+  .team { font-size: 12px; color: var(--sub); }
+  .daysel { appearance: none; -webkit-appearance: none; background: var(--accent); color: #fff; font-weight: 700;
+    border: 0; border-radius: 999px; padding: 6px 28px 6px 12px; font-size: 14px;
+    background-image: linear-gradient(45deg, transparent 50%, #fff 50%), linear-gradient(135deg, #fff 50%, transparent 50%);
+    background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  .daysel option { background: #fff; color: #000; }
   .sync { margin-left: auto; font-size: 12px; color: var(--sub); }
   .sync.pending { color: var(--warn); } .sync.off { color: var(--ng); }
-  .row { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; }
+  .row { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
   .chip { padding: 6px 12px; border-radius: 999px; background: var(--panel2); white-space: nowrap; font-size: 14px; }
   .chip.on { background: var(--accent); color: #fff; }
+  .chip.sm { font-size: 12px; padding: 5px 10px; }
   main { padding: 10px 10px 120px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; position: relative; }
   .card.shutter { border-left: 5px solid var(--shutter); }
+  .card.wall { border-left: 5px solid var(--wall); }
+  .card.corp { border-left: 5px solid #4aa3ff; }
+  .tag.wall { background: var(--wall); color: #000; font-weight: 700; }
+  .tag.corp { background: #4aa3ff; color: #000; font-weight: 700; }
+  .tag.link { background: #1f5f4a; color: #c9ffe9; }
+  .qty.multi { color: #ff6fa8; font-weight: 800; font-size: 16px; }
+  .reqn.multi { color: #ff6fa8; font-weight: 800; }
+  .links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .links a { background: #1f5f4a; color: #c9ffe9; text-decoration: none; padding: 8px 12px; border-radius: 8px; font-size: 14px; font-weight: 700; }
+  .seg { display: flex; background: var(--panel2); border-radius: 10px; padding: 3px; margin-bottom: 10px; }
+  .seg button { flex: 1; padding: 8px; border-radius: 8px; font-size: 14px; background: transparent; color: var(--sub); }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .ho { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+  .ho .hh { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--panel2); font-weight: 700; }
+  .ho .hh .cnt { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--sub); }
+  .ho .hh .cnt.all { color: var(--ok); font-weight: 700; }
+  .ho .hi { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .ho .hi.done { opacity: .5; }
+  .ho .hi .chk { width: 30px; height: 30px; border-radius: 8px; border: 2px solid var(--sub); display: flex; align-items: center; justify-content: center; flex: none; font-size: 18px; }
+  .ho .hi.done .chk { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .ho .hi .n { margin-left: auto; font-weight: 800; white-space: nowrap; }
+  .warnline { color: var(--warn); font-size: 12px; }
   .card.done { opacity: .55; }
   .card.sel { outline: 2px solid var(--accent); }
-  .meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); }
+  .card.dragging { opacity: .8; outline: 2px dashed var(--accent); }
+  .card .wrap { display: flex; gap: 8px; }
+  .card .body { flex: 1; min-width: 0; }
+  .handle { display: flex; flex-direction: column; justify-content: center; gap: 6px; touch-action: none; }
+  .handle .grip { font-size: 22px; color: var(--sub); padding: 4px 6px; user-select: none; }
+  .handle button { background: var(--panel2); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+  .meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); flex-wrap: wrap; }
   .tag { padding: 1px 6px; border-radius: 4px; background: var(--panel2); }
   .tag.sh { background: var(--shutter); color: #000; font-weight: 700; }
+  .tag.oshi { background: #3b3f73; color: #dfe3ff; }
   .circle { font-weight: 700; margin-top: 4px; }
   .item { color: var(--sub); font-size: 14px; }
   .bottom { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; }
@@ -40,50 +75,91 @@
   .st { margin-left: auto; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 700; background: var(--panel2); }
   .st.購入済 { background: var(--ok); color: #fff; } .st.完売 { background: var(--ng); color: #fff; }
   .st.一部 { background: var(--warn); color: #000; } .st.並び中 { background: var(--accent); color: #fff; }
+  .st.後回し { background: #6b5cff; color: #fff; } .st.買わない { background: #555; color: #ddd; }
   .who { font-size: 12px; color: var(--sub); margin-top: 4px; }
   .who b { color: var(--text); }
   .pend { position: absolute; top: 8px; right: 10px; font-size: 11px; color: var(--warn); }
   .empty { text-align: center; color: var(--sub); padding: 40px 0; }
   .log { font-size: 14px; border-bottom: 1px solid var(--line); padding: 8px 2px; }
   .log time { color: var(--sub); font-size: 12px; margin-right: 6px; }
+  .person { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .person .ago { min-width: 64px; text-align: center; font-weight: 700; }
+  .person .ago small { display: block; font-weight: 400; color: var(--sub); font-size: 11px; }
+  .person .ago.fresh { color: var(--ok); } .person .ago.stale { color: var(--warn); } .person .ago.none { color: var(--sub); }
+  .grouphead { font-size: 13px; color: var(--sub); margin: 14px 2px 6px; font-weight: 700; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: flex; gap: 8px; z-index: 6; }
   .btn { flex: 1; padding: 12px; border-radius: 10px; background: var(--panel2); font-weight: 700; text-align: center; }
   .btn.pri { background: var(--accent); color: #fff; } .btn.ok { background: var(--ok); color: #fff; }
   .btn.ng { background: var(--ng); color: #fff; } .btn.warn { background: var(--warn); color: #000; }
-  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 10; display: flex; align-items: flex-end; }
+  .btn.purple { background: #6b5cff; color: #fff; }
+  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 10; display: flex; align-items: flex-end; }
   .sheet { width: 100%; background: var(--panel); border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
-    max-height: 88vh; overflow-y: auto; }
+    max-height: 90vh; overflow-y: auto; }
   .sheet h3 { margin: 0 0 2px; font-size: 17px; }
-  .sheet .item { margin-bottom: 10px; }
+  .sheet .item { margin-bottom: 6px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
   .field { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
   .field label { width: 72px; color: var(--sub); font-size: 13px; }
   .field input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
   .req { font-size: 13px; color: var(--sub); margin-top: 6px; }
+  .oshis { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; }
+  .oshis img { height: 120px; border-radius: 8px; background: var(--panel2); }
+  .viewer { position: fixed; inset: 0; background: #000; z-index: 30; overflow: auto; }
+  .viewer img { width: 100%; display: block; }
+  .viewer button { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 10px; background: #000a; color: #fff; padding: 8px 14px; border-radius: 999px; }
   .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #000c; color: #fff;
-    padding: 10px 14px; border-radius: 10px; z-index: 20; font-size: 14px; max-width: 90vw; }
+    padding: 10px 14px; border-radius: 10px; z-index: 40; font-size: 14px; max-width: 90vw; }
   .login { text-align: center; padding: 80px 20px; }
   .login h1 { font-size: 20px; }
   .discord { background: #5865f2; color: #fff; padding: 14px 24px; border-radius: 10px; font-weight: 700; font-size: 16px; }
+  .st.変更あり { background: #2aa3c9; color: #fff; }
+  .btn.teal { background: #2aa3c9; color: #fff; }
+  .gcard { display: flex; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 8px; width: 100%; text-align: left; }
+  .gcard .gi { font-size: 24px; } .gcard .ga { margin-left: auto; color: var(--sub); }
+  .md { line-height: 1.75; font-size: 15px; word-break: break-word; }
+  .md h1, .md h2 { font-size: 18px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .md h3 { font-size: 16px; margin: 16px 0 6px; }
+  .md p { margin: 8px 0; } .md ul, .md ol { margin: 6px 0; padding-left: 22px; }
+  .md li.check { list-style: none; margin-left: -20px; }
+  .md blockquote { margin: 10px 0; padding: 10px 12px; background: var(--panel2); border-left: 4px solid var(--accent); border-radius: 8px; }
+  .md blockquote p { margin: 4px 0; }
+  .md table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .md th { background: var(--panel2); white-space: nowrap; }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+  .editor label { display: block; font-size: 12px; color: var(--sub); margin: 10px 0 4px; }
+  .editor input, .editor select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
+  .editor .two { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
+  .editor .three { display: grid; grid-template-columns: 1fr 90px; gap: 8px; }
+  .editor textarea { min-height: 50vh; font-family: ui-monospace, Menlo, monospace; font-size: 15px; line-height: 1.6; }
+  .tools { display: flex; gap: 6px; overflow-x: auto; margin: 8px 0 4px; }
+  .tools button { background: var(--panel2); border-radius: 6px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+  .preview { border: 1px dashed var(--line); border-radius: 10px; padding: 4px 12px; min-height: 30vh; }
+  .backbar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  textarea { width: 100%; min-height: 140px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; }
+  .banner { display: flex; align-items: center; gap: 8px; background: #3a2f12; color: #ffd98a; font-size: 13px; padding: 8px 10px; border-radius: 10px; margin-bottom: 8px; }
+  .banner.ng { background: #3d1719; color: #ffb3b6; }
+  .banner button { margin-left: auto; background: #5865f2; color: #fff; border-radius: 8px; padding: 6px 10px; font-weight: 700; white-space: nowrap; flex: none; }
   .note { color: var(--sub); font-size: 13px; margin-top: 16px; line-height: 1.6; word-break: break-all; }
 </style>
 </head>
 <body>
 <div id="app"></div>
+<input id="fileIn" type="file" accept="image/*" style="display:none">
 <script>
-/* ===== 設定（デプロイ時に書き換える） ===== */
+/* ===== 設定 ===== */
 const CONFIG = {
-GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
-DISCORD_CLIENT_ID: '1579736755324715100',
+  GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
+  DISCORD_CLIENT_ID: '1579736755324715100',
   POLL_MS: 30000,   // 他の人の更新を取りに行く間隔
   FLUSH_MS: 4000,   // 未送信の操作を送る間隔
 };
 const REDIRECT_URI = location.origin + location.pathname;
 
 /* ===== 保存場所 ===== */
-const K = { token: 'cm_token', exp: 'cm_exp', queue: 'cm_queue', day: 'cm_day', view: 'cm_view', state: 'cm_state_' };
+const K = { authed: 'cm_authed', noPrompt: 'cm_noprompt', token: 'cm_token', exp: 'cm_exp', queue: 'cm_queue', day: 'cm_day', view: 'cm_view', state: 'cm_state_' };
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -92,20 +168,44 @@ const ls = {
 
 /* ===== 状態 ===== */
 let token = null;
-let S = null;                      // サーバーから来た状態 {day, days, members, items, log, me}
-let queue = ls.get(K.queue, []);   // 未送信の操作
-let view = ls.get(K.view, 'mine'); // mine | all | log
+let S = null;
+let queue = ls.get(K.queue, []);
+let view = ls.get(K.view, 'mine'); // mine | team | all | people | handover | log | guide
+let hoMode = 'give'; // give | get | all
+let guideOpen = null; // 開いている案内のタイトル
+let guideEdit = null; // 編集中の案内 {origTitle, title, icon, audience, order, body, baseUpdatedAt, tab}
 let onlyOpen = true;
 let selectMode = false, selected = new Set();
+let sortMode = false;
 let lastSync = null, syncErr = false, flushing = false, notRegistered = null;
 
+const CLOSED = ['購入済', '完売', '一部', '買わない'];
+
 /* ===== ログイン ===== */
-function readTokenFromHash() {
-  if (!location.hash.includes('access_token')) return;
-  const p = new URLSearchParams(location.hash.slice(1));
+let loginMsg = '';
+// Discordから戻ってきたら、アプリ用のログイン（30日）に交換する
+async function readTokenFromHash() {
+  const raw = location.hash.slice(1) || location.search.slice(1);
+  if (!raw.includes('access_token') && !raw.includes('error=')) return;
+  const p = new URLSearchParams(raw);
+  history.replaceState(null, '', location.pathname);
+  if (p.get('error')) {
+    // 許可画面を省略できなかったときは、次回は普通の許可画面を出す
+    ls.set(K.noPrompt, true);
+    loginMsg = 'もう一度「Discordでログイン」を押してください';
+    return;
+  }
   const t = p.get('access_token'), exp = Number(p.get('expires_in') || 604800);
-  if (t) { ls.set(K.token, t); ls.set(K.exp, Date.now() + exp * 1000 - 60000); }
-  history.replaceState(null, '', location.pathname + location.search);
+  if (!t) return;
+  // 交換に失敗してもDiscordのトークンで7日間は使える
+  ls.set(K.token, t); ls.set(K.exp, Date.now() + exp * 1000 - 60000);
+  ls.set(K.authed, true); ls.del(K.noPrompt);
+  try {
+    const res = await fetch(CONFIG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'login', token: t }) });
+    const j = await res.json();
+    if (j.ok && j.session) { ls.set(K.token, j.session); ls.set(K.exp, j.exp - 60000); }
+  } catch (e) { /* 電波が悪いときはDiscordのトークンのまま */ }
 }
 function loadToken() {
   const t = ls.get(K.token, null), exp = ls.get(K.exp, 0);
@@ -117,9 +217,19 @@ function login() {
   u.searchParams.set('response_type', 'token');
   u.searchParams.set('redirect_uri', REDIRECT_URI);
   u.searchParams.set('scope', 'identify');
+  // 一度許可した人は許可画面を省略
+  if (ls.get(K.authed, false) && !ls.get(K.noPrompt, false)) u.searchParams.set('prompt', 'none');
   location.href = u.toString();
 }
+// ログインが切れても、最後に読み込んだ内容と未送信の操作は残す
 function logout() { ls.del(K.token); ls.del(K.exp); token = null; render(); }
+function daysLeft() { const e = ls.get(K.exp, 0); return token && e ? Math.floor((e - Date.now()) / 86400000) : null; }
+function loginBanner() {
+  if (!token) return `<div class="banner ng">ログインが切れました。表示中の内容は前回のものです${queue.length ? `（未送信 ${queue.length}件はログイン後に送られます）` : ''}<button onclick="login()">再ログイン</button></div>`;
+  const d = daysLeft();
+  if (d != null && d < 3) return `<div class="banner">あと${d < 1 ? '1日未満' : d + '日'}でログインが切れます<button onclick="login()">今すぐ再ログイン</button></div>`;
+  return '';
+}
 
 /* ===== 通信 ===== */
 async function api(body) {
@@ -130,7 +240,7 @@ async function api(body) {
   });
   const j = await res.json();
   if (!j.ok) {
-    if (j.error === 'auth_failed' || j.error === 'no_token') { logout(); }
+    if (j.error === 'auth_failed' || j.error === 'no_token') logout();
     if (j.error === 'not_registered') { notRegistered = j; render(); }
     const e = new Error(j.error); e.server = true; throw e;
   }
@@ -139,7 +249,7 @@ async function api(body) {
 }
 
 async function refresh() {
-  if (!token) return;
+  if (!token || sortMode || guideEdit) return; // 並び替え中・編集中は画面を書き換えない
   try {
     const day = (S && S.day) || ls.get(K.day, null);
     const j = await api({ action: 'state', day });
@@ -158,10 +268,7 @@ async function flush() {
   try {
     const j = await api({ action: 'ops', ops: batch });
     const done = new Set();
-    j.results.forEach(r => {
-      done.add(r.id);
-      if (!r.ok) toast('反映できませんでした：' + r.error);
-    });
+    j.results.forEach(r => { done.add(r.id); if (!r.ok) toast('反映できませんでした：' + r.error); });
     queue = queue.filter(o => !done.has(o.id));
     ls.set(K.queue, queue);
     syncErr = false;
@@ -179,7 +286,8 @@ async function flush() {
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
 function enqueue(item, type, extra) {
-  const op = Object.assign({ id: uid(), day: S.day, row: item.row, circle: item.circle, type, at: new Date().toISOString() }, extra || {});
+  const op = Object.assign({ id: uid(), day: S.day, type, at: new Date().toISOString() },
+    item ? { row: item.row, circle: item.circle } : {}, extra || {});
   queue.push(op); ls.set(K.queue, queue);
   applyLocal(op);
   ls.set(K.state + S.day, S);
@@ -189,15 +297,20 @@ function enqueue(item, type, extra) {
 
 function applyLocal(op) {
   if (!S || op.day !== S.day) return;
+  if (op.type === 'reorder') { S.myOrder = op.keys; return; }
+  if (op.type === 'handover') { S.handover = S.handover || {}; if (op.done) S.handover[op.row + '|' + op.to] = { at: op.at }; else delete S.handover[op.row + '|' + op.to]; return; }
   const it = S.items.find(i => i.row === op.row);
   if (!it) return;
   switch (op.type) {
-    case 'start': it.start = op.at; break;
+    case 'start': it.start = op.at; it.status = '未'; break;
     case 'done': it.status = '購入済'; it.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : it.total; it.done = op.at;
       if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
     case 'partial': it.status = '一部'; it.qty = Number(op.qty); it.done = op.at;
       if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
     case 'soldout': it.status = '完売'; it.qty = 0; it.done = op.at; break;
+    case 'later': it.status = '後回し'; break;
+    case 'change': it.status = '変更あり'; it.memo = op.memo; break;
+    case 'skip': it.status = '買わない'; it.qty = 0; it.done = op.at; break;
     case 'price': it.actualPrice = Number(op.price); break;
     case 'transfer': it.transfer = op.to === it.buyer ? '' : op.to; break;
     case 'reset': it.status = '未'; it.qty = null; it.start = ''; it.done = ''; break;
@@ -205,101 +318,434 @@ function applyLocal(op) {
   }
   it._pending = true;
 }
-
-// サーバーの状態の上に、まだ送れていない操作を重ねる
 function reapplyQueue() { if (S) queue.forEach(applyLocal); }
 
-/* ===== 表示 ===== */
+/* ===== 表示の部品 ===== */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yen = n => '¥' + Number(n).toLocaleString('ja-JP');
-const hm = iso => { if (!iso) return ''; const d = new Date(iso); return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }); };
+const hm = iso => iso ? new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '';
 const owner = it => it.transfer || it.buyer;
-const isClosed = it => ['購入済', '完売', '一部'].includes(it.status);
+const isClosed = it => CLOSED.includes(it.status);
 const priceOf = it => it.actualPrice != null ? it.actualPrice : it.price;
+const myTeam = () => (S && S.teams && S.teams[S.me]) || '';
+const teamOf = m => (S && S.teams && S.teams[m]) || '';
+
+// 自分の並び順（保存済みの順 → 未登録は従来の順）
+function mySorted(list) {
+  const pos = new Map((S.myOrder || []).map((k, i) => [k, i]));
+  const shutterFirst = it => (it.type === 'シャッター' ? 0 : 1);
+  const base = (a, b) => (shutterFirst(a) - shutterFirst(b)) || ((a.order ?? 999) - (b.order ?? 999)) || (a.row - b.row);
+  const later = it => (it.status === '後回し' ? 1 : 0);
+  return list.sort((a, b) => {
+    const c = isClosed(a) - isClosed(b); if (c) return c;
+    const l = later(a) - later(b); if (l) return l;
+    const pa = pos.has(a.key) ? pos.get(a.key) : 1e6, pb = pos.has(b.key) ? pos.get(b.key) : 1e6;
+    return (pa - pb) || base(a, b);
+  });
+}
 
 function render() {
+  if (guideEdit) syncEditor(); // 自動更新で書きかけが消えないように
   const app = document.getElementById('app');
-  if (!token) {
+  if (!token && !S) {
     app.innerHTML = `<div class="login"><h1>C109 買い物管理（試作）</h1>
+      ${loginMsg ? `<p class="note" style="color:var(--warn)">${esc(loginMsg)}</p>` : ''}
       <button class="discord" onclick="login()">Discordでログイン</button>
-      <p class="note">名前とアイコン以外の情報は取得しません。</p></div>`;
+      <p class="note">名前とアイコン以外の情報は取得しません。<br>一度ログインすると30日間そのまま使えます。</p></div>`;
     return;
   }
   if (notRegistered) {
     app.innerHTML = `<div class="login"><h1>メンバー登録がまだです</h1>
       <p class="note">${esc(notRegistered.discordName)} さんのDiscord ID：<br><b style="font-size:18px;color:#fff">${esc(notRegistered.discordId)}</b><br>
       このIDを幹部に伝えて「メンバー」シートに登録してもらってください。</p>
-      <p><button class="chip" onclick="refresh()">登録したので再読み込み</button> <button class="chip" onclick="logout()">ログアウト</button></p></div>`;
+      <p><button class="chip" onclick="refresh()">登録したので再読み込み</button> <button class="chip" onclick="logout()">ログアウト</button></p></div>
+      ${(notRegistered.guides || []).length ? `<main>${guideOpen ? renderGuidePage(notRegistered.guides) : '<div class="grouphead">案内</div>' + guideList(notRegistered.guides)}</main>` : ''}`;
     return;
   }
   if (!S) { app.innerHTML = '<div class="empty">読み込み中…</div>'; return; }
 
   reapplyQueue();
+  if (view === 'team' && !myTeam()) view = 'mine';
   const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine ? 'off' : '');
   const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}` : ''));
 
   let body = '';
-  if (view === 'log') {
-    body = S.log.length ? S.log.map(l => `<div class="log"><time>${hm(l.at)}</time><b>${esc(l.member)}</b> ${esc(l.text)}<div class="item">${esc(l.label)}</div></div>`).join('')
-      : '<div class="empty">まだ記録がありません</div>';
-  } else {
-    let list = S.items.slice();
-    if (view === 'mine') list = list.filter(it => owner(it) === S.me);
-    if (onlyOpen) list = list.filter(it => !isClosed(it));
-    const shutterFirst = it => (it.type === 'シャッター' ? 0 : 1);
-    list.sort((a, b) => view === 'mine'
-      ? (isClosed(a) - isClosed(b)) || (shutterFirst(a) - shutterFirst(b)) || ((a.order ?? 999) - (b.order ?? 999)) || (a.row - b.row)
-      : a.hall.localeCompare(b.hall, 'ja') || a.place.localeCompare(b.place, 'ja'));
-    body = list.length ? list.map(card).join('') : '<div class="empty">表示するものがありません</div>';
-  }
+  if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
+  else if (view === 'handover') body = renderHandover();
+  else if (view === 'log') body = renderLog();
+  else if (view === 'people') body = renderPeople();
+  else body = renderItems();
 
+  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['people', 'みんな'], ['handover', '受け渡し'], ['log', 'ログ'], ['guide', '案内']];
   app.innerHTML = `
   <header>
-    <div class="top"><span class="me">${esc(S.me)}</span>
-      <select id="daySel" class="chip" style="border:0">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+    ${loginBanner()}
+    <div class="top"><span class="me">${esc(S.me)}</span>${myTeam() ? `<span class="team">チーム${esc(myTeam())}</span>` : ''}
+      <select id="daySel" class="daysel">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span></div>
     <div class="row">
-      <button class="chip ${view === 'mine' ? 'on' : ''}" onclick="setView('mine')">自分の担当</button>
-      <button class="chip ${view === 'all' ? 'on' : ''}" onclick="setView('all')">全体</button>
-      <button class="chip ${view === 'log' ? 'on' : ''}" onclick="setView('log')">ログ</button>
-      ${view !== 'log' ? `<button class="chip ${onlyOpen ? 'on' : ''}" onclick="onlyOpen=!onlyOpen;render()">未完了のみ</button>` : ''}
+      ${tabs.map(([v, l]) => `<button class="chip ${view === v ? 'on' : ''}" onclick="setView('${v}')">${esc(l)}</button>`).join('')}
     </div>
+    ${['mine', 'team', 'all'].includes(view) ? `<div class="row">
+      <button class="chip sm ${onlyOpen ? 'on' : ''}" onclick="onlyOpen=!onlyOpen;render()">${onlyOpen ? '✓ ' : ''}未完了のみ</button>
+      <button class="chip sm" style="margin-left:auto" onclick="prefetchOshi()">📥 お品書きを端末に保存</button></div>` : ''}
   </header>
-  <main>${body}</main>
-  ${view === 'mine' ? (selectMode
-    ? `<div class="bar"><button class="btn" onclick="selectMode=false;selected.clear();render()">やめる</button>
-       <button class="btn pri" onclick="openTransfer([...selected])">${selected.size}件を振替</button></div>`
-    : `<div class="bar"><button class="btn" onclick="selectMode=true;render()">まとめて振替</button></div>`) : ''}`;
+  <main id="list">${body}</main>
+  ${renderBar()}`;
   document.getElementById('daySel').onchange = e => changeDay(e.target.value);
+  if (sortMode) bindDrag();
+}
+
+function renderBar() {
+  if (view !== 'mine') return '';
+  if (sortMode) return `<div class="bar"><button class="btn" onclick="sortMode=false;render()">やめる</button>
+    <button class="btn pri" onclick="saveSort()">この順番で保存</button></div>`;
+  if (selectMode) return `<div class="bar"><button class="btn" onclick="selectMode=false;selected.clear();render()">やめる</button>
+    <button class="btn pri" onclick="openTransfer([...selected])">${selected.size}件の分担を移行</button></div>`;
+  return `<div class="bar"><button class="btn" onclick="startSort()">行く順に並び替え</button>
+    <button class="btn" onclick="selectMode=true;render()">まとめて分担を移行</button></div>`;
+}
+
+function renderItems() {
+  let list = S.items.slice();
+  if (view === 'mine') list = list.filter(it => owner(it) === S.me);
+  if (view === 'team') list = list.filter(it => teamOf(owner(it)) === myTeam());
+  if (onlyOpen && !sortMode) list = list.filter(it => !isClosed(it));
+  if (sortMode) list = list.filter(it => !isClosed(it));
+  if (view === 'mine') list = mySorted(list);
+  else list.sort((a, b) => a.hall.localeCompare(b.hall, 'ja') || a.place.localeCompare(b.place, 'ja'));
+  if (!list.length) return '<div class="empty">表示するものがありません</div>';
+  if (view === 'team') {
+    // メンバーごとにまとめる
+    const by = {};
+    list.forEach(it => { (by[owner(it)] = by[owner(it)] || []).push(it); });
+    return Object.keys(by).map(m => `<div class="grouphead">${esc(m)}（${by[m].length}件）</div>` + by[m].map(card).join('')).join('');
+  }
+  return list.map(card).join('');
 }
 
 function card(it) {
   const p = priceOf(it);
   const st = it.status === '未' && it.start ? '並び中' : it.status;
   const sel = selected.has(it.row);
-  return `<div class="card ${it.type === 'シャッター' ? 'shutter' : ''} ${isClosed(it) ? 'done' : ''} ${sel ? 'sel' : ''}" onclick="tapCard(${it.row})">
+  const handle = sortMode ? `<div class="handle"><button onclick="event.stopPropagation();moveBy(this.closest('.card'),-1)">▲</button>
+      <span class="grip">≡</span><button onclick="event.stopPropagation();moveBy(this.closest('.card'),1)">▼</button></div>` : '';
+  const typeCls = { 'シャッター': 'shutter', '壁': 'wall', '企業': 'corp' }[it.type] || '';
+  return `<div class="card ${typeCls} ${isClosed(it) ? 'done' : ''} ${sel ? 'sel' : ''}" data-key="${esc(it.key)}" onclick="tapCard(${it.row})">
     ${it._pending ? '<span class="pend">送信待ち</span>' : ''}
-    <div class="meta">${it.type === 'シャッター' ? '<span class="tag sh">シャッター</span>' : `<span class="tag">${esc(it.type)}</span>`}
-      <span>${esc(it.hall)}</span><span><b style="color:var(--text)">${esc(it.place)}</b></span>${it.order != null ? `<span>順番 ${esc(it.order)}</span>` : ''}</div>
+    <div class="wrap">${handle}<div class="body">
+    <div class="meta">${typeTag(it.type)}
+      <span>${esc(it.hall)}</span><span><b style="color:var(--text)">${esc(it.place)}</b></span>
+      ${it.oshi && it.oshi.length ? '<span class="tag oshi">お品書き</span>' : ''}${it.links && it.links.length ? '<span class="tag link">🔗リンク</span>' : ''}</div>
     <div class="circle">${esc(it.circle)}</div>
     <div class="item">${esc(it.item)}</div>
     <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${p == null ? '価格未定' : yen(p)}</span>
-      <span>× ${esc(it.total ?? 0)}</span>
+      <span class="qty ${(it.total || 0) > 1 ? 'multi' : ''}">× ${esc(it.total ?? 0)}</span>
       <span class="st ${esc(st)}">${esc(st)}${isClosed(it) && it.done ? ' ' + hm(it.done) : ''}</span></div>
-    <div class="who">担当 <b>${esc(it.buyer || '未定')}</b>${it.transfer ? ` → 振替 <b>${esc(it.transfer)}</b>` : ''}${it.memo ? ` ／ ${esc(it.memo)}` : ''}</div>
+    <div class="who">担当 <b>${esc(it.buyer || '未定')}</b>${it.transfer ? ` → 移行 <b>${esc(it.transfer)}</b>` : ''}${it.memo ? ` ／ ${esc(it.memo)}` : ''}</div>
+    </div></div>
   </div>`;
 }
 
-function setView(v) { view = v; ls.set(K.view, v); selectMode = false; selected.clear(); render(); window.scrollTo(0, 0); }
-function changeDay(d) {
-  const cached = ls.get(K.state + d, null);
-  S = cached || Object.assign({}, S, { day: d, items: [] });
-  S.day = d; ls.set(K.day, d); render(); refresh();
+/* ===== 案内 ===== */
+function guideList(gs) {
+  return gs.map(g => `<button class="gcard" onclick="openGuide(this.dataset.t)" data-t="${esc(g.title)}">
+    <span class="gi">${esc(g.icon || '📄')}</span><span><b>${esc(g.title)}</b>${g.audience === '幹部' ? ' <span class="team">幹部のみ</span>' : ''}${g.audience === 'メンバー' && S && S.isAdmin ? ' <span class="team">メンバー向け</span>' : ''}${!g.body ? ' <span class="team" style="color:var(--warn)">未記入（メンバーには非表示）</span>' : ''}</span><span class="ga">›</span></button>`).join('');
+}
+function renderGuides() {
+  const gs = S.guides || [];
+  return (gs.length ? guideList(gs) : '<div class="empty">案内はまだありません</div>') +
+    (S.isAdmin ? `<button class="gcard" onclick="startEdit(null)" style="justify-content:center;border-style:dashed"><b>＋ 新しいページ</b></button>` : '') +
+    `<div class="grouphead">送る</div>
+     <button class="gcard" onclick="openPost('反省点')"><span class="gi">💬</span><b>反省点を送る</b><span class="ga">›</span></button>
+     <button class="gcard" onclick="openPost('トラブル')"><span class="gi">🚨</span><b>トラブルを報告</b><span class="team" style="margin-left:6px">Discordにも流れます</span><span class="ga">›</span></button>`;
+}
+function openGuide(t) { guideOpen = t; render(); window.scrollTo(0, 0); }
+function renderGuidePage(gs) {
+  const g = gs.find(x => x.title === guideOpen);
+  if (!g) { guideOpen = null; return ''; }
+  const canEdit = S && S.isAdmin && !notRegistered;
+  return `<div class="backbar"><button class="chip" onclick="guideOpen=null;render()">‹ 案内一覧</button>
+    ${canEdit ? `<button class="chip on" style="margin-left:auto" onclick="startEdit(guideOpen)">✏️ 編集</button>` : ''}</div>
+    <h2 style="margin:4px 0 10px">${esc(g.icon)} ${esc(g.title)}</h2>
+    ${canEdit && g.updatedBy ? `<div class="team">最終更新：${esc(g.updatedBy)} ${g.updatedAt ? new Date(g.updatedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</div>` : ''}
+    <div class="md">${g.body ? md(g.body) : '<p class="team">まだ本文がありません。「編集」から書けます。</p>'}</div>`;
 }
 
+/* ===== 案内の編集（幹部のみ） ===== */
+function startEdit(title) {
+  const g = title ? (S.guides || []).find(x => x.title === title) : null;
+  guideEdit = g ? { origTitle: g.title, title: g.title, icon: g.icon, audience: g.audience, order: g.order, body: g.body, baseUpdatedAt: g.updatedAt, tab: 'edit' }
+    : { origTitle: '', title: '', icon: '📄', audience: 'メンバー', order: '', body: '', baseUpdatedAt: '', tab: 'edit' };
+  render(); window.scrollTo(0, 0);
+}
+function syncEditor() {
+  if (!guideEdit) return;
+  const v = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  ['title', 'icon', 'audience', 'order', 'body'].forEach(k => { const x = v('ge_' + k); if (x != null) guideEdit[k] = x; });
+}
+function renderEditor() {
+  const e = guideEdit;
+  return `<div class="editor">
+    <div class="backbar"><button class="chip" onclick="cancelEdit()">‹ やめる</button>
+      <button class="chip ${e.tab === 'edit' ? 'on' : ''}" style="margin-left:auto" onclick="syncEditor();guideEdit.tab='edit';render()">編集</button>
+      <button class="chip ${e.tab === 'preview' ? 'on' : ''}" onclick="syncEditor();guideEdit.tab='preview';render()">プレビュー</button></div>
+    ${e.tab === 'preview' ? `<h2 style="margin:4px 0 10px">${esc(e.icon)} ${esc(e.title)}</h2><div class="md preview">${md(e.body) || '<p class="team">本文が空です</p>'}</div>` : `
+    <div class="two"><div><label>アイコン</label><input id="ge_icon" value="${esc(e.icon)}"></div>
+      <div><label>タイトル</label><input id="ge_title" value="${esc(e.title)}" placeholder="例：全体伝達事項"></div></div>
+    <div class="three"><div><label>見られる人</label><select id="ge_audience">${['全員', 'メンバー', '幹部'].map(a => `<option ${a === e.audience ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
+      <div><label>並び順</label><input id="ge_order" type="number" inputmode="numeric" value="${esc(e.order)}"></div></div>
+    <label>本文</label>
+    <div class="tools">
+      <button onclick="ins('\\n## ', '')">見出し</button><button onclick="ins('\\n### ', '')">小見出し</button>
+      <button onclick="ins('**', '**')">太字</button><button onclick="ins('\\n- ', '')">箇条書き</button>
+      <button onclick="ins('\\n- [ ] ', '')">チェック</button><button onclick="ins('\\n1. ', '')">番号</button>
+      <button onclick="ins('\\n> ⚠️ ', '')">囲み</button>
+      <button onclick="ins('\\n| 項目 | 内容 |\\n| --- | --- |\\n| ', ' |  |')">表</button>
+    </div>
+    <textarea id="ge_body" placeholder="ここに本文。上のボタンで書式を入れられます">${esc(e.body)}</textarea>
+    ${e.origTitle ? `<button class="btn" style="width:100%;margin-top:10px;color:var(--ng)" onclick="deleteGuide()">このページを削除</button>` : ''}`}
+  </div>
+  <div class="bar"><button class="btn" onclick="syncEditor();guideEdit.tab=guideEdit.tab==='edit'?'preview':'edit';render()">${e.tab === 'edit' ? 'プレビュー' : '編集に戻る'}</button>
+    <button class="btn pri" onclick="saveGuide()">保存</button></div>`;
+}
+// カーソル位置に書式を入れる
+function ins(before, after) {
+  const t = document.getElementById('ge_body');
+  if (!t) return;
+  const a = t.selectionStart, b = t.selectionEnd, v = t.value;
+  const pre = (a === 0 && before.startsWith('\n')) ? before.slice(1) : before;
+  t.value = v.slice(0, a) + pre + v.slice(a, b) + after + v.slice(b);
+  t.focus();
+  const pos = a + pre.length + (b - a);
+  t.setSelectionRange(pos, pos);
+}
+function cancelEdit() {
+  syncEditor();
+  const g = (S.guides || []).find(x => x.title === guideEdit.origTitle);
+  const changed = !g ? (guideEdit.body || guideEdit.title) : (g.body !== guideEdit.body || g.title !== guideEdit.title || g.icon !== guideEdit.icon || g.audience !== guideEdit.audience || String(g.order) !== String(guideEdit.order));
+  if (changed && !confirm('保存していない変更があります。やめますか？')) return;
+  guideEdit = null; render();
+}
+async function saveGuide() {
+  syncEditor();
+  const e = guideEdit;
+  if (!e.title.trim()) return toast('タイトルを入れてください');
+  if (!navigator.onLine) return toast('オフラインのため保存できません');
+  toast('保存中…');
+  try {
+    await api(Object.assign({ action: 'saveGuide' }, e));
+    guideOpen = e.title.trim(); guideEdit = null;
+    toast('保存しました');
+    await refresh();
+  } catch (err) { toast('保存できませんでした：' + err.message); }
+}
+async function deleteGuide() {
+  if (!confirm(`「${guideEdit.origTitle}」を削除します。元に戻せません。よろしいですか？`)) return;
+  try { await api({ action: 'deleteGuide', title: guideEdit.origTitle }); guideEdit = null; guideOpen = null; toast('削除しました'); await refresh(); }
+  catch (err) { toast('削除できませんでした：' + err.message); }
+}
+function openPost(kind) {
+  showSheet(`<h3>${kind === 'トラブル' ? '🚨 トラブルを報告' : '💬 反省点を送る'}</h3>
+    <div class="item">${kind === 'トラブル' ? '何が起きたか、どこで、誰が困っているかを書いてください。Discordにも流れます。' : '良かった点・改善してほしい点を自由に書いてください。幹部が次回の改善に使います。'}</div>
+    <textarea id="postText"></textarea>
+    <div class="grid"><button class="btn" onclick="closeSheet()">やめる</button><button class="btn pri" onclick="sendPost('${kind}')">送る</button></div>`);
+}
+async function sendPost(kind) {
+  const text = document.getElementById('postText').value.trim();
+  if (!text) return toast('内容を書いてください');
+  try { await api({ action: 'post', kind, text }); closeSheet(); toast('送りました。ありがとうございます'); }
+  catch (e) { toast('送れませんでした（電波を確認してください）'); }
+}
+
+// 簡易Markdown（見出し・箇条書き・チェック・番号・表・引用・太字・区切り線）
+function md(src) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const lines = String(src || '').replace(/\r/g, '').split('\n');
+  let out = '', i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (!l.trim()) { i++; continue; }
+    if (/^---+$/.test(l.trim())) { out += '<hr>'; i++; continue; }
+    let m;
+    if ((m = l.match(/^(#{1,3})\s+(.*)/))) { const n = m[1].length + (m[1].length === 1 ? 1 : 0); out += `<h${n}>${inline(m[2])}</h${n}>`; i++; continue; }
+    if (l.startsWith('>')) {
+      const buf = [];
+      while (i < lines.length && lines[i].startsWith('>')) { buf.push(lines[i].replace(/^>\s?/, '')); i++; }
+      out += `<blockquote>${md(buf.join('\n'))}</blockquote>`; continue;
+    }
+    if (l.trim().startsWith('|')) {
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) { rows.push(lines[i].trim()); i++; }
+      const cells = r => r.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+      const body = rows.filter(r => !/^\|?\s*:?-{2,}/.test(r.replace(/^\|/, '')));
+      out += '<table>' + body.map((r, k) => '<tr>' + cells(r).map(c => k === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+      continue;
+    }
+    if (/^\s*[-*]\s/.test(l)) {
+      out += '<ul>';
+      while (i < lines.length && /^\s*[-*]\s/.test(lines[i])) {
+        const t = lines[i].replace(/^\s*[-*]\s/, '');
+        const c = t.match(/^\[( |x)\]\s*(.*)/i);
+        out += c ? `<li class="check">${c[1].trim() ? '☑' : '☐'} ${inline(c[2])}</li>` : `<li>${inline(t)}</li>`;
+        i++;
+      }
+      out += '</ul>'; continue;
+    }
+    if (/^\s*\d+\.\s/.test(l)) {
+      out += '<ol>';
+      while (i < lines.length && /^\s*\d+\.\s/.test(lines[i])) { out += `<li>${inline(lines[i].replace(/^\s*\d+\.\s/, ''))}</li>`; i++; }
+      out += '</ol>'; continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>|\||\s*[-*]\s|\s*\d+\.\s|---+$)/.test(lines[i])) { para.push(inline(lines[i])); i++; }
+    if (!para.length) { out += `<p>${inline(l)}</p>`; i++; continue; }
+    out += `<p>${para.join('<br>')}</p>`;
+  }
+  return out;
+}
+
+function typeTag(t) {
+  if (t === 'シャッター') return '<span class="tag sh">シャッター</span>';
+  if (t === '壁') return '<span class="tag wall">壁</span>';
+  if (t === '企業') return '<span class="tag corp">企業</span>';
+  return t ? `<span class="tag">${esc(t)}</span>` : '';
+}
+
+/* ===== 戦利品の受け渡し ===== */
+function hoDone(row, to) { return !!(S.handover || {})[row + '|' + to]; }
+function bought(it) { return ['購入済', '一部'].includes(it.status); }
+// 渡す側から見た一覧 { 相手: [{it, n}] }
+function hoGroups(filterFn, keyFn) {
+  const g = {};
+  S.items.filter(bought).forEach(it => {
+    Object.entries(it.req || {}).forEach(([m, n]) => {
+      const giver = owner(it);
+      if (!giver || m === giver || !filterFn(giver, m)) return;
+      const k = keyFn(giver, m);
+      (g[k] = g[k] || []).push({ it, n, to: m, giver });
+    });
+  });
+  return g;
+}
+function renderHandover() {
+  const seg = `<div class="seg">
+    <button class="${hoMode === 'give' ? 'on' : ''}" onclick="hoMode='give';render()">渡す</button>
+    <button class="${hoMode === 'get' ? 'on' : ''}" onclick="hoMode='get';render()">受け取る</button>
+    <button class="${hoMode === 'all' ? 'on' : ''}" onclick="hoMode='all';render()">全体</button></div>`;
+  let groups, title;
+  if (hoMode === 'give') { groups = hoGroups(g => g === S.me, (g, m) => m); title = k => `→ ${k} さんに渡す`; }
+  else if (hoMode === 'get') { groups = hoGroups((g, m) => m === S.me, g => g); title = k => `← ${k} さんから受け取る`; }
+  else { groups = hoGroups(() => true, (g, m) => g + '→' + m); title = k => k.replace('→', ' → '); }
+  const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ja'));
+  if (!keys.length) return seg + `<div class="empty">${hoMode === 'give' ? '渡すものはまだありません<br><small>購入完了にしたものが、依頼した人ごとにここに出ます</small>' : hoMode === 'get' ? '受け取るものはまだありません' : '購入済みのものがまだありません'}</div>`;
+  const myOnly = hoMode === 'give';
+  const html = keys.map(k => {
+    const list = groups[k];
+    const done = list.filter(x => hoDone(x.it.row, x.to)).length;
+    const pts = list.reduce((a, x) => a + (x.it.status === '一部' ? 0 : x.n), 0);
+    const yenSum = list.reduce((a, x) => a + (x.it.status === '一部' ? 0 : (priceOf(x.it) || 0) * x.n), 0);
+    return `<div class="ho"><div class="hh">${esc(title(k))}<span class="cnt ${done === list.length ? 'all' : ''}">${done === list.length ? '✓ 完了' : `${done}/${list.length}`}・${pts}点・${yen(yenSum)}</span></div>
+      ${list.map(x => {
+        const d = hoDone(x.it.row, x.to);
+        const canTap = hoMode !== 'get' || S.isAdmin;
+        return `<div class="hi ${d ? 'done' : ''}" ${canTap ? `onclick="toggleHo(${x.it.row},'${esc(x.to)}','${esc(x.giver)}')"` : ''}>
+          <span class="chk">${d ? '✓' : ''}</span>
+          <div style="min-width:0"><div><b>${esc(x.it.circle)}</b> <span class="team">${esc(x.it.place)}</span></div>
+            <div class="item">${esc(x.it.item)}</div>
+            ${x.it.status === '一部' ? `<div class="warnline">⚠️ 一部購入（${esc(x.it.qty)}/${esc(x.it.total)}点）：分け方を決めてから渡す</div>` : ''}</div>
+          <span class="n ${x.n > 1 ? 'reqn multi' : ''}">×${esc(x.n)}</span></div>`;
+      }).join('')}</div>`;
+  }).join('');
+  return seg + `<div class="note" style="margin:0 2px 8px">${hoMode === 'get' ? '渡した側がチェックすると「✓」になります' : 'タップで「渡した」をチェック。もう一度押すと取り消し'}</div>` + html;
+}
+function toggleHo(row, to, giver) {
+  const it = S.items.find(i => i.row === row);
+  if (!it) return;
+  const done = !hoDone(row, to);
+  S.handover = S.handover || {};
+  if (done) S.handover[row + '|' + to] = { at: new Date().toISOString(), by: S.me };
+  else delete S.handover[row + '|' + to];
+  const op = { id: uid(), day: S.day, type: 'handover', row, circle: it.circle, to, giver, done, at: new Date().toISOString() };
+  queue.push(op); ls.set(K.queue, queue); ls.set(K.state + S.day, S);
+  render(); flush();
+}
+
+function renderLog() {
+  return S.log.length ? S.log.map(l => `<div class="log"><time>${hm(l.at)}</time><b>${esc(l.member)}</b> ${esc(l.text)}<div class="item">${esc(l.label)}</div></div>`).join('')
+    : '<div class="empty">まだ記録がありません</div>';
+}
+
+// みんなの進捗と居場所（最後に買ったサークルが新しい順）
+function renderPeople() {
+  const now = Date.now();
+  const rows = (S.latest || []).map(p => {
+    const mins = p.at ? Math.round((now - new Date(p.at)) / 60000) : null;
+    const cls = mins == null ? 'none' : (mins <= 20 ? 'fresh' : (mins >= 60 ? 'stale' : ''));
+    const remain = S.items.filter(it => owner(it) === p.member && !isClosed(it)).length;
+    return `<div class="person">
+      <div class="ago ${cls}">${mins == null ? '—' : (mins < 1 ? 'たった今' : mins + '分前')}<small>${p.at ? hm(p.at) : '記録なし'}</small></div>
+      <div style="flex:1;min-width:0"><b>${esc(p.member)}</b>${p.team ? ` <span class="team">チーム${esc(p.team)}</span>` : ''}
+        <div class="item">${p.at ? `${esc(p.hall)} ${esc(p.label)}<br>${esc(p.text)}` : 'まだ購入記録がありません'}</div>
+        <div class="team">残り ${remain}件</div></div></div>`;
+  });
+  return `<div class="note" style="margin:0 2px 8px">最後に「購入完了・一部・完売・買わない」を記録した時刻の新しい順</div>` + rows.join('');
+}
+
+function setView(v) { if (guideEdit && !confirm('編集中の内容は保存されません。移動しますか？')) return; guideEdit = null; guideOpen = null; view = v; ls.set(K.view, v); selectMode = false; sortMode = false; selected.clear(); render(); window.scrollTo(0, 0); }
+function changeDay(d) {
+  sortMode = false;
+  const cached = ls.get(K.state + d, null);
+  S = cached || Object.assign({}, S, { day: d, items: [], myOrder: [], latest: [], log: [] });
+  S.day = d; ls.set(K.day, d); render(); refresh();
+}
 function tapCard(row) {
+  if (sortMode) return;
   if (selectMode) { selected.has(row) ? selected.delete(row) : selected.add(row); render(); return; }
   openActions(row);
+}
+
+/* ===== 並び替え（≡をドラッグ、または▲▼） ===== */
+function startSort() { sortMode = true; selectMode = false; render(); toast('≡ をドラッグするか ▲▼ で並び替え'); }
+function currentKeys() { return [...document.querySelectorAll('#list .card')].map(c => c.dataset.key); }
+function moveBy(el, d) {
+  const cards = [...document.querySelectorAll('#list .card')];
+  const i = cards.indexOf(el), j = i + d;
+  if (i < 0 || j < 0 || j >= cards.length) return;
+  if (d < 0) cards[j].before(cards[i]); else cards[j].after(cards[i]);
+}
+function saveSort() {
+  const visible = currentKeys();
+  // 完了済みなど表示していないものは後ろに残す
+  const rest = (S.myOrder || []).filter(k => !visible.includes(k));
+  enqueue(null, 'reorder', { keys: visible.concat(rest) });
+  sortMode = false; render(); toast('並び順を保存しました');
+}
+function bindDrag() {
+  document.querySelectorAll('#list .grip').forEach(g => {
+    g.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const cardEl = g.closest('.card');
+      cardEl.classList.add('dragging');
+      g.setPointerCapture(e.pointerId);
+      const move = ev => {
+        const y = ev.clientY;
+        if (y < 80) window.scrollBy(0, -12); else if (y > innerHeight - 100) window.scrollBy(0, 12);
+        const others = [...document.querySelectorAll('#list .card')].filter(c => c !== cardEl);
+        for (const o of others) {
+          const r = o.getBoundingClientRect();
+          if (y > r.top && y < r.bottom) {
+            if (y < r.top + r.height / 2) o.before(cardEl); else o.after(cardEl);
+            break;
+          }
+        }
+      };
+      const up = () => { cardEl.classList.remove('dragging'); g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); };
+      g.addEventListener('pointermove', move);
+      g.addEventListener('pointerup', up);
+      g.addEventListener('pointercancel', up);
+    });
+  });
 }
 
 /* ===== 操作シート ===== */
@@ -317,11 +763,17 @@ function openActions(row) {
   const it = S.items.find(i => i.row === row);
   if (!it) return;
   const p = priceOf(it);
-  const reqTxt = Object.entries(it.req || {}).map(([m, n]) => `${m}×${n}`).join('、');
+  const reqTxt = Object.entries(it.req || {}).map(([m, n]) => `${esc(m)}<span class="reqn ${n > 1 ? 'multi' : ''}">×${esc(n)}</span>`).join('、');
+  const linkBtns = (it.links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('');
+  const imgs = (it.oshi || []).map(u => `<img src="${esc(u)}" loading="lazy" onclick="viewImg('${esc(u)}')">`).join('');
   showSheet(`
     <h3>${esc(it.circle)}</h3>
     <div class="item">${esc(it.place)}（${esc(it.hall)}）　${esc(it.item)}</div>
-    <div class="req">希望：${esc(reqTxt || 'なし')}　合計 ${esc(it.total ?? 0)}点　${p == null ? '<b style="color:var(--warn)">価格未定</b>' : yen(p)}</div>
+    <div class="req">依頼：${reqTxt || 'なし'}　合計 <span class="reqn ${(it.total || 0) > 1 ? 'multi' : ''}">${esc(it.total ?? 0)}点</span>　${p == null ? '<b style="color:var(--warn)">価格未定</b>' : yen(p)}</div>
+    ${it.note ? `<div class="req">備考：${esc(it.note)}</div>` : ''}
+    ${linkBtns ? `<div class="links">${linkBtns}</div>` : ''}
+    <div class="oshis">${imgs}<button class="chip" style="height:120px;border-radius:10px;min-width:96px" onclick="pickOshi(${row})">📷 写真・<br>スクショ<br>から追加</button></div>
+    <div class="field"><input id="fUrl" type="url" inputmode="url" placeholder="Xの投稿URLなどを貼る（空ならリンクから）"><button class="chip" style="white-space:nowrap" onclick="fetchOshi(${row})">🔗 取り込む</button></div>
     <div class="field"><label>購入数</label><input id="fQty" type="number" inputmode="numeric" value="${esc(it.qty ?? it.total ?? '')}"></div>
     <div class="field"><label>実際の価格</label><input id="fPrice" type="number" inputmode="numeric" placeholder="${p == null ? '未定・入力してください' : '変わったときだけ'}" value="${it.actualPrice ?? ''}"></div>
     <div class="grid">
@@ -329,8 +781,11 @@ function openActions(row) {
       <button class="btn ok" onclick="act(${row},'done')">購入完了</button>
       <button class="btn warn" onclick="act(${row},'partial')">一部だけ買えた</button>
       <button class="btn ng" onclick="act(${row},'soldout')">完売</button>
+      <button class="btn teal" onclick="act(${row},'change')">変更あり（相談）</button>
+      <button class="btn purple" onclick="act(${row},'later')">後回し</button>
+      <button class="btn" onclick="act(${row},'skip')">買わない</button>
       <button class="btn" onclick="act(${row},'price')">価格だけ保存</button>
-      <button class="btn" onclick="openTransfer([${row}])">振替</button>
+      <button class="btn" onclick="openTransfer([${row}])">分担を移行</button>
       <button class="btn" onclick="act(${row},'memo')">メモ</button>
       <button class="btn" onclick="act(${row},'reset')">未に戻す</button>
     </div>`);
@@ -350,8 +805,16 @@ function act(row, type) {
     if (qty === '' || Number(qty) >= (it.total || 0)) return toast('買えた数（合計より少ない数）を入れてください');
     enqueue(it, 'partial', { qty: Number(qty), price: price === '' ? null : Number(price) });
   } else if (type === 'soldout') {
-    if (!confirm(`「${it.circle}」を完売にしてDiscordに通知します`)) return;
+    if (!confirm(`「${it.circle}」を完売にして、Discordと依頼した人に通知します`)) return;
     enqueue(it, 'soldout');
+  } else if (type === 'change') {
+    const why = prompt('何が違う？（値段・中身など。Discordと依頼した人に送られます）', '');
+    if (!why) return;
+    enqueue(it, 'change', { memo: why });
+  } else if (type === 'skip') {
+    const why = prompt('買わない理由（依頼した人に通知されます）', '');
+    if (why == null) return;
+    enqueue(it, 'skip', { memo: why });
   } else if (type === 'memo') {
     const m = prompt('メモ', it.memo || '');
     if (m == null) return;
@@ -360,17 +823,83 @@ function act(row, type) {
     enqueue(it, type);
   }
   closeSheet();
-  toast({ start: '並び始めを記録', done: '購入完了', partial: '一部購入（要調整）', soldout: '完売を通知', price: '価格を保存', memo: 'メモを保存', reset: '未に戻しました' }[type]);
+  toast({ start: '並び始めを記録', done: '購入完了', partial: '一部購入（要調整）', soldout: '完売を通知', later: '後回しにしました', change: '相談を送りました',
+    skip: '買わないにしました', price: '価格を保存', memo: 'メモを保存', reset: '未に戻しました' }[type]);
 }
 
 function openTransfer(rows) {
-  if (!rows.length) return toast('振り替えるものを選んでください');
-  showSheet(`<h3>${rows.length}件を振替</h3><div class="item">誰に渡す？（相手にDiscordで通知されます）</div>
-    <div class="grid3">${S.members.map(m => `<button class="btn ${m === S.me ? '' : 'pri'}" onclick="doTransfer('${rows.join(',')}','${esc(m)}')">${esc(m)}</button>`).join('')}</div>`);
+  if (!rows.length) return toast('移行するものを選んでください');
+  showSheet(`<h3>${rows.length}件の分担を移行</h3><div class="item">誰に任せる？（相手にDiscordで通知されます）</div>
+    <div class="grid3">${S.members.map(m => `<button class="btn ${m === S.me ? '' : 'pri'}" onclick="doTransfer('${rows.join(',')}','${esc(m)}')">${esc(m)}${teamOf(m) ? `<br><small>${esc(teamOf(m))}</small>` : ''}</button>`).join('')}</div>`);
 }
 function doTransfer(rowsCsv, to) {
   rowsCsv.split(',').map(Number).forEach(r => { const it = S.items.find(i => i.row === r); if (it) enqueue(it, 'transfer', { to }); });
-  selectMode = false; selected.clear(); closeSheet(); render(); toast(`${to} さんに振り替えました`);
+  selectMode = false; selected.clear(); closeSheet(); render(); toast(`${to} さんに分担を移行しました`);
+}
+
+/* ===== お品書き ===== */
+function viewImg(u) {
+  const v = document.createElement('div');
+  v.className = 'viewer';
+  v.innerHTML = `<button>閉じる</button><img src="${esc(u)}">`;
+  v.querySelector('button').onclick = () => v.remove();
+  document.body.appendChild(v);
+}
+let uploadRow = null;
+function pickOshi(row) { uploadRow = row; const f = document.getElementById('fileIn'); f.value = ''; f.click(); }
+document.getElementById('fileIn').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file || uploadRow == null) return;
+  if (!navigator.onLine) return toast('オフラインのため追加できません');
+  const it = S.items.find(i => i.row === uploadRow);
+  toast('お品書きを送信中…');
+  try {
+    const dataUrl = await shrink(file, 1600, 0.8);
+    const j = await api({ action: 'upload', day: S.day, row: it.row, circle: it.circle, dataUrl });
+    it.oshi = (it.oshi || []).concat(j.url);
+    toast('お品書きを追加しました');
+    openActions(it.row);
+    refresh();
+  } catch (err) {
+    toast('追加できませんでした：' + err.message);
+  }
+});
+// リンク（貼ったURL、なければスプシのリンク）からお品書き画像を取り込む
+async function fetchOshi(row) {
+  const it = S.items.find(i => i.row === row);
+  const url = (document.getElementById('fUrl') || {}).value || '';
+  if (!url && !(it.links || []).length) return toast('URLを貼ってください');
+  if (!navigator.onLine) return toast('オフラインのため取り込めません');
+  toast('お品書きを探しています…');
+  try {
+    const j = await api({ action: 'fetchOshi', day: S.day, row: it.row, circle: it.circle, url: url.trim() });
+    if (j.added) { toast(`お品書きを${j.added}枚取り込みました`); await refresh(); openActions(row); }
+    else toast('取り込めませんでした：' + (j.reason || '画像が見つかりません') + '。スクショから追加してください');
+  } catch (e) { toast('取り込めませんでした：' + e.message); }
+}
+
+// スマホの写真は大きいので縮小してから送る
+function shrink(file, max, q) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', q));
+    };
+    img.onerror = () => reject(new Error('画像を読み込めません'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+// 自分の担当分のお品書きを先に読み込んで、圏外でも見られるようにする
+function prefetchOshi() {
+  const urls = [...new Set(S.items.filter(it => owner(it) === S.me).flatMap(it => it.oshi || []))];
+  if (!urls.length) return toast('保存するお品書きがありません');
+  let n = 0;
+  urls.forEach(u => { const i = new Image(); i.onload = i.onerror = () => { if (++n === urls.length) toast(`お品書き ${n}枚を端末に保存しました`); }; i.src = u; });
 }
 
 let toastTimer;
@@ -380,16 +909,18 @@ function toast(msg) {
   if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
   t.textContent = msg;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), 2200);
+  toastTimer = setTimeout(() => t.remove(), 2400);
 }
 
 /* ===== 起動 ===== */
-readTokenFromHash();
-token = loadToken();
 const cachedDay = ls.get(K.day, null);
-if (cachedDay) S = ls.get(K.state + cachedDay, null);  // 圏外でも前回の内容をすぐ表示
-render();
-if (token) { refresh(); flush(); }
+if (cachedDay) S = ls.get(K.state + cachedDay, null);  // 圏外・ログイン切れでも前回の内容をすぐ表示
+(async () => {
+  await readTokenFromHash();
+  token = loadToken();
+  render();
+  if (token) { refresh(); flush(); }
+})();
 setInterval(flush, CONFIG.FLUSH_MS);
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, CONFIG.POLL_MS);
 window.addEventListener('online', () => { flush(); refresh(); });
