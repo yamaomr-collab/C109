@@ -1,0 +1,1381 @@
+/**
+ * コミケ買い物管理 試作版 v2（GAS API）
+ *
+ * - 画面（index.html）は GitHub Pages に置き、このGASはデータの受け渡しだけを行う
+ * - ログインは Discord（identify）。「メンバー」シートの Discord ID で誰かを判定する
+ *
+ * スクリプトプロパティ
+ *   SPREADSHEET_ID         … 接続先スプシ（setupPrototype が自動で入れる）
+ *   DISCORD_WEBHOOK_URL    … チャンネル通知用 Webhook URL
+ *   DISCORD_BOT_TOKEN      … 依頼者へのDM通知用 Bot のトークン（なければWebhookでメンション）
+ *   NOTIFY_DONE            … "1" で「購入完了」もチャンネルに通知
+ *   NOTIFY_REQUESTER_DONE  … "1" で「購入完了」も依頼者にDM（既定は完売・一部・買わないのみ）
+ *   OSHI_FOLDER_ID         … お品書き画像の保存先フォルダ（初回アップロード時に自動作成）
+ */
+
+const PROP = PropertiesService.getScriptProperties();
+const LOG_SHEET = '当日ログ';
+const MEMBER_SHEET = 'メンバー';
+const ORDER_SHEET = '並び順';
+const GUIDE_SHEET = '案内';
+const POST_SHEET = '投稿';
+const HANDOVER_SHEET = '受け渡し';
+const DAY_SHEET_PATTERN = /^\d日目_/;
+// 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
+const DEFAULT_MEMBERS = ['やま', '銀閣', 'がが', '弟', 'カンタ', 'シキサカス', 'トム', '津野', 'じろ', 'あくあ', 'きつね'];
+const RESULT_COLS = ['状況', '実際の価格', '購入数', '移行先', '並び始め', '完了時刻', '更新者', '更新時刻', 'メモ', 'お品書き'];
+const LOG_HEADER = ['日時', '日', '行', '操作', '対象', '実行者', '内容', '前の完了からの分', '並び時間(分)', '操作ID', 'ホール', '配置'];
+const CLOSED = ['購入済', '一部', '完売', '買わない'];
+
+// 内部キー → 見出し（1行目の最初の行）。配列は別名
+const FIELD_HEADERS = {
+  place: '配置', circle: 'サークル名', item: '頒布物', price: '価格',
+  total: '合計', amount: '必要金額', buyer: '当日買う人', priority: '優先度', order: '順番',
+  note: '備考', hall: 'ホール', type: '種類',
+  status: '状況', actualPrice: '実際の価格', qty: '購入数', transfer: ['移行先', '振替先'],
+  start: '並び始め', done: '完了時刻', updBy: '更新者', updAt: '更新時刻', memo: 'メモ',
+  oshi: ['お品書き', 'おしながき'],
+};
+const RESULT_KEYS = ['status', 'actualPrice', 'qty', 'transfer', 'start', 'done', 'updBy', 'updAt', 'memo', 'oshi'];
+
+/* ========== 入口 ========== */
+
+function doGet() {
+  return json_({ ok: true, msg: 'alive' });
+}
+
+function doPost(e) {
+  let req;
+  try {
+    req = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return json_({ ok: false, error: 'bad_request' });
+  }
+  try {
+    if (req.action === 'login') return json_(Object.assign({ ok: true }, login_(req.token)));
+    const user = auth_(req.token);
+    if (!user.member) {
+      // 未登録でも「全員」向けの案内は読める
+      return json_({ ok: false, error: 'not_registered', discordId: user.id, discordName: user.username,
+        guides: getGuides_(ss_(), 'guest') });
+    }
+    switch (req.action) {
+      case 'state':
+        return json_(Object.assign({ ok: true, me: user.member }, getState_(req.day, user.member)));
+      case 'ops':
+        return json_(Object.assign({ ok: true, me: user.member }, applyOps_(user.member, req.ops || [])));
+      case 'upload':
+        return json_(Object.assign({ ok: true, me: user.member }, uploadOshi_(user.member, req)));
+      case 'fetchOshi':
+        return json_(Object.assign({ ok: true, me: user.member }, fetchOshiAction_(user.member, req)));
+      case 'post':
+        return json_(Object.assign({ ok: true, me: user.member }, savePost_(user.member, req)));
+      case 'saveGuide':
+        return json_(Object.assign({ ok: true, me: user.member }, saveGuide_(user.member, req)));
+      case 'deleteGuide':
+        return json_(Object.assign({ ok: true, me: user.member }, deleteGuide_(user.member, req)));
+      default:
+        return json_({ ok: false, error: 'unknown_action' });
+    }
+  } catch (err) {
+    return json_({ ok: false, error: String((err && err.message) || err) });
+  }
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ========== 認証（Discord） ========== */
+
+const SESSION_DAYS = 30;
+
+function sessionSecret_() {
+  let s = PROP.getProperty('SESSION_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); PROP.setProperty('SESSION_SECRET', s); }
+  return s;
+}
+function sign_(payload) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(payload, sessionSecret_())).replace(/=+$/, '');
+}
+
+// Discordのトークンで本人確認したあと、アプリ用のログイン（30日有効）を発行する
+function login_(discordToken) {
+  const u = discordUser_(discordToken);
+  const exp = Date.now() + SESSION_DAYS * 86400000;
+  const payload = Utilities.base64EncodeWebSafe(JSON.stringify({ id: u.id, name: u.username, exp }), Utilities.Charset.UTF_8).replace(/=+$/, '');
+  return { session: 's1.' + payload + '.' + sign_(payload), exp, registered: !!memberMap_().byId[u.id] };
+}
+
+function verifySession_(token) {
+  const parts = token.split('.');
+  if (parts.length !== 3 || sign_(parts[1]) !== parts[2]) throw new Error('auth_failed');
+  let pad = parts[1]; while (pad.length % 4) pad += '=';
+  const d = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString('UTF-8'));
+  if (!(d.exp > Date.now())) throw new Error('auth_failed');
+  return { id: d.id, username: d.name };
+}
+
+function auth_(token) {
+  if (!token) throw new Error('no_token');
+  const u = String(token).indexOf('s1.') === 0 ? verifySession_(token) : discordUser_(token);
+  u.member = memberMap_().byId[u.id] || null;
+  return u;
+}
+
+function discordUser_(token) {
+  if (!token) throw new Error('no_token');
+  const key = 'tok_' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token)).slice(0, 40);
+  const cache = CacheService.getScriptCache();
+  let u = cache.get(key);
+  if (u) {
+    u = JSON.parse(u);
+  } else {
+    const res = UrlFetchApp.fetch('https://discord.com/api/v10/users/@me', {
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() !== 200) throw new Error('auth_failed');
+    const d = JSON.parse(res.getContentText());
+    u = { id: d.id, username: d.global_name || d.username };
+    cache.put(key, JSON.stringify(u), 21600);
+  }
+  return u;
+}
+
+// メンバーシート: A=名前 B=Discord ID C=チーム D=幹部（何か入っていれば幹部）
+function memberMap_() {
+  const cache = CacheService.getScriptCache();
+  const c = cache.get('members');
+  if (c) return JSON.parse(c);
+  const sh = ss_().getSheetByName(MEMBER_SHEET);
+  const vals = sh.getDataRange().getDisplayValues().slice(1);
+  const byId = {}, byName = {}, team = {}, admin = {}, names = [];
+  vals.forEach(r => {
+    const name = String(r[0] || '').trim(), id = String(r[1] || '').trim(), t = String(r[2] || '').trim();
+    if (name && names.indexOf(name) < 0) names.push(name);
+    if (name && id) { byId[id] = name; byName[name] = id; }
+    if (name && t) team[name] = t;
+    if (name && String(r[3] || '').trim() && String(r[3]).toUpperCase() !== 'FALSE') admin[name] = true;
+  });
+  const map = { byId, byName, team, admin, names };
+  cache.put('members', JSON.stringify(map), 120);
+  return map;
+}
+
+/* ========== 読み込み ========== */
+
+function ss_() {
+  const id = PROP.getProperty('SPREADSHEET_ID');
+  if (!id) throw new Error('SPREADSHEET_ID が未設定です（setupPrototype を実行してください）');
+  return SpreadsheetApp.openById(id);
+}
+
+function daySheets_(ss) {
+  return ss.getSheets().map(s => s.getName()).filter(n => DAY_SHEET_PATTERN.test(n));
+}
+
+function firstLine_(h) { return String(h).split('\n')[0].trim(); }
+
+function members_() { return memberMap_().names; }
+
+function fields_(header) {
+  const first = header.map(firstLine_);
+  const find = names => {
+    names = [].concat(names);
+    for (const name of names) { const i = first.indexOf(name); if (i >= 0) return i; }
+    for (const name of names) { const i = first.findIndex(h => h.indexOf(name) === 0); if (i >= 0) return i; }
+    return null;
+  };
+  const F = {};
+  Object.keys(FIELD_HEADERS).forEach(k => { F[k] = find(FIELD_HEADERS[k]); });
+  F.m = {};
+  members_().forEach(m => { const i = first.indexOf(m); F.m[m] = i < 0 ? null : i; });
+  return F;
+}
+
+function itemKey_(place, circle, item) { return [place, circle, item].join('|'); }
+
+function getState_(day, me) {
+  const ss = ss_();
+  const days = daySheets_(ss);
+  if (!day || days.indexOf(day) < 0) day = days[0];
+  const sh = ss.getSheetByName(day);
+  const values = sh.getDataRange().getValues();
+  const F = fields_(values[0]);
+  const at = (v, k) => (F[k] == null ? '' : v[F[k]]);
+  const links = readLinks_(sh, F, values.length, day);
+  const items = [];
+  for (let r = 1; r < values.length; r++) {
+    const v = values[r];
+    if (!str_(at(v, 'circle')) && !str_(at(v, 'item'))) continue;
+    const req = {};
+    members_().forEach(m => {
+      if (F.m[m] != null) { const n = Number(v[F.m[m]]) || 0; if (n) req[m] = n; }
+    });
+    const place = str_(at(v, 'place')), circle = str_(at(v, 'circle')), item = str_(at(v, 'item'));
+    items.push({
+      row: r + 1, key: itemKey_(place, circle, item),
+      place, circle, item,
+      price: num_(at(v, 'price')), total: num_(at(v, 'total')),
+      buyer: str_(at(v, 'buyer')), priority: str_(at(v, 'priority')), order: num_(at(v, 'order')),
+      note: str_(at(v, 'note')), hall: str_(at(v, 'hall')), type: str_(at(v, 'type')), req,
+      status: str_(at(v, 'status')) || '未', actualPrice: num_(at(v, 'actualPrice')), qty: num_(at(v, 'qty')),
+      transfer: str_(at(v, 'transfer')), start: iso_(at(v, 'start')), done: iso_(at(v, 'done')),
+      updBy: str_(at(v, 'updBy')), updAt: iso_(at(v, 'updAt')), memo: str_(at(v, 'memo')),
+      oshi: str_(at(v, 'oshi')).split(/\s+/).filter(Boolean),
+      links: links[r + 1] || [],
+    });
+  }
+  const mm = memberMap_();
+  const role = mm.admin[me] ? 'admin' : 'member';
+  return {
+    day, days, members: mm.names, teams: mm.team, items, isAdmin: role === 'admin',
+    guides: getGuides_(ss, role),
+    myOrder: getOrder_(ss, me, day),
+    handover: getHandover_(ss, day),
+    log: recentLog_(ss, 40),
+    latest: latestByMember_(ss, day, mm.team),
+    serverTime: new Date().toISOString(),
+  };
+}
+
+function recentLog_(ss, n) {
+  const sh = ss.getSheetByName(LOG_SHEET);
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const start = Math.max(2, last - n + 1);
+  return sh.getRange(start, 1, last - start + 1, LOG_HEADER.length).getValues().reverse().map(r => ({
+    at: iso_(r[0]), day: str_(r[1]), op: str_(r[3]), label: str_(r[4]), member: str_(r[5]), text: str_(r[6]),
+  }));
+}
+
+// みんなの「最後に買ったサークル」（完了・一部・完売・買わない）
+function latestByMember_(ss, day, teams) {
+  const sh = ss.getSheetByName(LOG_SHEET);
+  const last = sh.getLastRow();
+  const found = {};
+  if (last >= 2) {
+    const start = Math.max(2, last - 3000);
+    const rows = sh.getRange(start, 1, last - start + 1, LOG_HEADER.length).getValues();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = rows[i];
+      const m = str_(r[5]);
+      if (!m || found[m] || r[1] !== day) continue;
+      if (['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) < 0) continue;
+      found[m] = { member: m, at: iso_(r[0]), label: str_(r[4]), text: str_(r[6]), hall: str_(r[10]), place: str_(r[11]) };
+    }
+  }
+  return members_().map(m => Object.assign({ member: m, team: teams[m] || '' }, found[m] || { at: '' }))
+    .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+}
+
+/* ========== 購入先リンク ========== */
+
+// 配置・サークル名・頒布物・備考のセルに付いたハイパーリンク（リンク挿入・HYPERLINK関数・URLの直書き）を集める
+function readLinks_(sh, F, nRows, day) {
+  const cache = CacheService.getScriptCache();
+  const key = 'links_' + day;
+  const c = cache.get(key);
+  if (c) return JSON.parse(c);
+  const out = {};
+  if (nRows < 2) return out;
+  const cols = [['circle', 'サークル'], ['item', '頒布物'], ['place', '配置'], ['note', '備考']].filter(x => F[x[0]] != null);
+  cols.forEach(([k, name]) => {
+    const rng = sh.getRange(2, F[k] + 1, nRows - 1, 1);
+    const rich = rng.getRichTextValues();
+    const forms = rng.getFormulas();
+    for (let i = 0; i < nRows - 1; i++) {
+      const row = i + 2;
+      const add = (url, label) => {
+        if (!/^https?:\/\//i.test(url)) return;
+        const list = out[row] = out[row] || [];
+        if (!list.some(l => l.url === url)) list.push({ url, label: (label || name).trim().slice(0, 40) || name });
+      };
+      const f = forms[i][0];
+      const m = f && f.match(/HYPERLINK\(\s*"([^"]+)"\s*(?:[,;]\s*"([^"]*)")?/i);
+      if (m) add(m[1], m[2] || name);
+      const rt = rich[i][0];
+      if (rt) {
+        rt.getRuns().forEach(run => { const u = run.getLinkUrl(); if (u) add(u, run.getText() || name); });
+        (rt.getText().match(/https?:\/\/[^\s"'<>）)]+/g) || []).forEach(u => add(u, name));
+      }
+    }
+  });
+  try { cache.put(key, JSON.stringify(out), 120); } catch (e) {}
+  return out;
+}
+
+/* ========== 戦利品の受け渡し ========== */
+
+// 受け渡しシート: 日 / 行 / サークル / 依頼者 / 購入者 / 渡した時刻 / 記録者
+function getHandover_(ss, day) {
+  const sh = ss.getSheetByName(HANDOVER_SHEET);
+  const out = {};
+  if (!sh) return out;
+  sh.getDataRange().getValues().slice(1).forEach(r => {
+    if (r[0] === day && r[5]) out[r[1] + '|' + r[3]] = { at: iso_(r[5]), by: str_(r[6]) };
+  });
+  return out;
+}
+
+function setHandover_(ss, member, op) {
+  let sh = ss.getSheetByName(HANDOVER_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(HANDOVER_SHEET);
+    sh.getRange(1, 1, 1, 7).setValues([['日', '行', 'サークル', '依頼者', '購入者', '渡した時刻', '記録者']]).setFontWeight('bold');
+  }
+  const vals = sh.getDataRange().getValues();
+  let idx = -1;
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i][0] === op.day && Number(vals[i][1]) === Number(op.row) && vals[i][3] === op.to) { idx = i; break; }
+  }
+  const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member];
+  if (idx > 0) sh.getRange(idx + 1, 1, 1, 7).setValues([rowVals]);
+  else if (op.done) sh.appendRow(rowVals);
+}
+
+/* ========== 個人の並び順 ========== */
+
+function getOrder_(ss, me, day) {
+  const sh = ss.getSheetByName(ORDER_SHEET);
+  if (!sh) return [];
+  const vals = sh.getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i][0] === me && vals[i][1] === day) {
+      try { return JSON.parse(vals[i][2] || '[]'); } catch (e) { return []; }
+    }
+  }
+  return [];
+}
+
+function saveOrder_(ss, me, day, keys) {
+  let sh = ss.getSheetByName(ORDER_SHEET);
+  if (!sh) { sh = ss.insertSheet(ORDER_SHEET); sh.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]); }
+  const vals = sh.getDataRange().getValues();
+  const rowVals = [me, day, JSON.stringify(keys || []), new Date()];
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i][0] === me && vals[i][1] === day) { sh.getRange(i + 1, 1, 1, 4).setValues([rowVals]); return; }
+  }
+  sh.appendRow(rowVals);
+}
+
+/* ========== 書き込み ========== */
+
+function applyOps_(member, ops) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  const results = [];
+  const notices = [];
+  try {
+    const ss = ss_();
+    const cache = CacheService.getScriptCache();
+    const logSh = ss.getSheetByName(LOG_SHEET);
+    const ctxs = {};
+    ops.forEach(op => {
+      if (!op || !op.id) return;
+      if (cache.get('op_' + op.id)) { results.push({ id: op.id, ok: true, dup: true }); return; }
+      try {
+        if (op.type === 'reorder') {
+          saveOrder_(ss, member, op.day, op.keys);
+        } else if (op.type === 'handover') {
+          setHandover_(ss, member, op);
+        } else {
+          const r = applyOne_(ss, ctxs, logSh, member, op);
+          logSh.appendRow([new Date(), op.day, op.row, op.type, r.label, member, r.logText,
+            r.wait == null ? '' : r.wait, r.queue == null ? '' : r.queue, op.id, r.hall, r.place]);
+          (r.notices || []).forEach(n => notices.push(n));
+        }
+        cache.put('op_' + op.id, '1', 21600);
+        results.push({ id: op.id, ok: true });
+      } catch (err) {
+        results.push({ id: op.id, ok: false, error: String((err && err.message) || err) });
+      }
+    });
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  mergeNotices_(notices).forEach(sendNotice_);
+  return { results };
+}
+
+function dayCtx_(ss, ctxs, day) {
+  let ctx = ctxs[day];
+  if (!ctx) {
+    const sh = ss.getSheetByName(day);
+    if (!sh) throw new Error('シートがありません: ' + day);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+    ctx = ctxs[day] = { sh, F: fields_(header) };
+    RESULT_KEYS.forEach(k => {
+      if (ctx.F[k] == null) throw new Error('結果用の列がありません: ' + [].concat(FIELD_HEADERS[k])[0] + '（upgradeSheet を実行してください）');
+    });
+  }
+  return ctx;
+}
+
+function readRow_(ctx, op) {
+  const { sh, F } = ctx;
+  const row = Number(op.row);
+  if (!(row >= 2)) throw new Error('行番号が不正です');
+  const v = sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0];
+  if (op.circle != null && str_(v[F.circle]) !== String(op.circle)) {
+    throw new Error('行がずれています（並び替えされた可能性）: ' + op.circle);
+  }
+  return v;
+}
+
+function writeResult_(ctx, row, v, set) {
+  const { sh, F } = ctx;
+  const idxs = RESULT_KEYS.map(k => F[k]);
+  const minI = Math.min.apply(null, idxs), maxI = Math.max.apply(null, idxs);
+  if (maxI - minI + 1 === RESULT_KEYS.length) {
+    const rowVals = v.slice(minI, maxI + 1);
+    Object.keys(set).forEach(k => { rowVals[F[k] - minI] = set[k]; });
+    sh.getRange(row, minI + 1, 1, rowVals.length).setValues([rowVals]);
+  } else {
+    Object.keys(set).forEach(k => sh.getRange(row, F[k] + 1).setValue(set[k]));
+  }
+}
+
+function applyOne_(ss, ctxs, logSh, member, op) {
+  const ctx = dayCtx_(ss, ctxs, op.day);
+  const F = ctx.F;
+  const v = readRow_(ctx, op);
+  const row = Number(op.row);
+
+  const at = op.at ? new Date(op.at) : new Date();
+  const place = str_(v[F.place]), hall = str_(v[F.hall]);
+  const label = `${place} ${str_(v[F.circle])}「${str_(v[F.item])}」`;
+  const total = num_(v[F.total]);
+  const effBuyer = str_(v[F.transfer]) || str_(v[F.buyer]);
+  const requesters = members_().filter(m => F.m[m] != null && Number(v[F.m[m]]) > 0 && m !== member);
+  const set = {};
+  const notices = [];
+  let logText = '', wait = null, queue = null;
+
+  const finish = () => {
+    set.done = at;
+    wait = prevDoneMinutes_(logSh, member, op.day, at);
+    const st = v[F.start];
+    if (st instanceof Date) queue = Math.round((at - st) / 60000);
+  };
+  const toRequesters = text => requesters.forEach(m => notices.push({ kind: 'dm', to: m, text }));
+
+  switch (op.type) {
+    case 'start':
+      set.start = at;
+      set.status = '未';
+      logText = '並び始め';
+      break;
+    case 'done': {
+      set.status = '購入済';
+      set.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : total;
+      if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
+      finish();
+      logText = `購入完了 ${set.qty}点` + (set.actualPrice != null ? ` ¥${set.actualPrice}` : '');
+      if (PROP.getProperty('NOTIFY_DONE') === '1') notices.push({ kind: 'channel', text: `✅ 購入 ${label} ${set.qty}点（${member}）` });
+      if (PROP.getProperty('NOTIFY_REQUESTER_DONE') === '1') toRequesters(`✅ 依頼した ${label} を ${member} さんが購入しました`);
+      break;
+    }
+    case 'partial':
+      set.status = '一部';
+      set.qty = Number(op.qty) || 0;
+      if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
+      finish();
+      logText = `一部購入 ${set.qty}/${total}点（要調整）`;
+      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）→ 分け方を決めてください` });
+      toRequesters(`⚠️ 依頼した ${label} は ${set.qty}/${total}点しか買えませんでした（${member}）。分け方はあとで相談します`);
+      break;
+    case 'soldout':
+      set.status = '完売';
+      set.qty = 0;
+      finish();
+      logText = '完売';
+      notices.push({ kind: 'channel', text: `❌ 完売 ${label}（報告：${member}）` });
+      toRequesters(`❌ 依頼した ${label} は完売でした（報告：${member}）`);
+      break;
+    case 'change':
+      set.status = '変更あり';
+      set.memo = String(op.memo || '');
+      logText = '変更あり（相談）: ' + set.memo;
+      notices.push({ kind: 'channel', text: `💬 変更あり・相談 ${label}（${member}）\n${set.memo}` });
+      toRequesters(`💬 依頼した ${label} について相談があります（${member}）\n${set.memo}\n→ Discordで返事をお願いします`);
+      break;
+    case 'later':
+      set.status = '後回し';
+      logText = '後回し';
+      break;
+    case 'skip':
+      set.status = '買わない';
+      set.qty = 0;
+      finish();
+      logText = '買わない' + (op.memo ? `（${op.memo}）` : '');
+      toRequesters(`🚫 依頼した ${label} は「買わない」になりました（${member}${op.memo ? '：' + op.memo : ''}）`);
+      break;
+    case 'price':
+      set.actualPrice = Number(op.price);
+      if (!(set.actualPrice >= 0)) throw new Error('価格が不正です');
+      logText = `価格 ¥${set.actualPrice}`;
+      break;
+    case 'transfer':
+      if (members_().indexOf(op.to) < 0) throw new Error('移行先が不正です');
+      set.transfer = op.to === str_(v[F.buyer]) ? '' : op.to;
+      logText = `分担を移行 ${effBuyer || '未定'} → ${op.to}`;
+      notices.push({ kind: 'transfer', from: effBuyer || '未定', to: op.to, by: member, label });
+      break;
+    case 'reset':
+      set.status = '未';
+      set.qty = '';
+      set.start = '';
+      set.done = '';
+      logText = '未に戻す';
+      break;
+    case 'memo':
+      set.memo = String(op.memo || '');
+      logText = 'メモ: ' + set.memo;
+      break;
+    default:
+      throw new Error('不明な操作: ' + op.type);
+  }
+  set.updBy = member;
+  set.updAt = new Date();
+  writeResult_(ctx, row, v, set);
+  return { label, logText, notices, wait, queue, hall, place };
+}
+
+function prevDoneMinutes_(logSh, member, day, at) {
+  const last = logSh.getLastRow();
+  if (last < 2) return null;
+  const start = Math.max(2, last - 500);
+  const rows = logSh.getRange(start, 1, last - start + 1, 6).getValues();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r[5] === member && r[1] === day && ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0 && r[0] instanceof Date) {
+      return Math.round((at - r[0]) / 60000);
+    }
+  }
+  return null;
+}
+
+/* ========== お品書き画像 ========== */
+
+function oshiFolder_() {
+  const folderId = PROP.getProperty('OSHI_FOLDER_ID');
+  let folder;
+  try { folder = folderId ? DriveApp.getFolderById(folderId) : null; } catch (e) { folder = null; }
+  if (!folder) { folder = DriveApp.createFolder('C109_お品書き'); PROP.setProperty('OSHI_FOLDER_ID', folder.getId()); }
+  return folder;
+}
+
+// 画像をドライブに保存し、アプリで表示できるURLを返す
+function saveOshiBlob_(blob, day, v, F) {
+  const name = `${day}_${str_(v[F.place])}_${str_(v[F.circle])}_${Date.now()}`.replace(/[\\/:*?"<>|]/g, '_');
+  blob.setName(name);
+  const file = oshiFolder_().createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1600';
+}
+
+function appendOshi_(ss, ctx, row, v, urls, member, how) {
+  const cur = str_(v[ctx.F.oshi]);
+  const all = (cur ? cur.split(/\s+/) : []).concat(urls);
+  writeResult_(ctx, row, v, { oshi: all.join('\n'), updBy: member, updAt: new Date() });
+  ss.getSheetByName(LOG_SHEET).appendRow([new Date(), ctx.sh.getName(), row, 'oshi',
+    `${str_(v[ctx.F.place])} ${str_(v[ctx.F.circle])}`, member, how, '', '', 'up_' + Date.now(),
+    str_(v[ctx.F.hall]), str_(v[ctx.F.place])]);
+}
+
+function uploadOshi_(member, req) {
+  const m = String(req.dataUrl || '').match(/^data:(image\/[a-z+]+);base64,(.+)$/);
+  if (!m) throw new Error('画像データが不正です');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_();
+    const ctx = dayCtx_(ss, {}, req.day);
+    const v = readRow_(ctx, req);
+    const url = saveOshiBlob_(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'x.jpg'), req.day, v, ctx.F);
+    appendOshi_(ss, ctx, Number(req.row), v, [url], member, 'お品書きを追加');
+    return { url };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ========== お品書きの自動取得（リンクから） ========== */
+// X(Twitter)の投稿は非公式の中継サービス（fxtwitter / vxtwitter）経由で画像を探す。
+// それ以外のサイトはページの代表画像（og:image）を使う。取れなかったら何もしない（手動で追加）。
+
+const OSHI_FETCH_SHEET = 'お品書き取得';
+const UA = 'Mozilla/5.0 (compatible; C109-oshinagaki/1.0)';
+
+function tweetId_(url) {
+  const m = String(url).match(/^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/[^/]+\/status(?:es)?\/(\d+)/i);
+  return m ? m[1] : null;
+}
+
+// リンクから画像URLの候補を探す
+function findImageUrls_(url) {
+  const id = tweetId_(url);
+  if (id) {
+    const tries = [
+      () => {
+        const r = UrlFetchApp.fetch('https://api.fxtwitter.com/status/' + id, { muteHttpExceptions: true, headers: { 'User-Agent': UA } });
+        if (r.getResponseCode() !== 200) return [];
+        const t = JSON.parse(r.getContentText()).tweet || {};
+        return ((t.media && t.media.photos) || []).map(p => p.url);
+      },
+      () => {
+        const r = UrlFetchApp.fetch('https://api.vxtwitter.com/Twitter/status/' + id, { muteHttpExceptions: true, headers: { 'User-Agent': UA } });
+        if (r.getResponseCode() !== 200) return [];
+        const t = JSON.parse(r.getContentText());
+        return (t.media_extended || []).filter(m => m.type === 'image').map(m => m.url)
+          .concat((t.mediaURLs || []).filter(u => /\.(jpe?g|png|webp)/i.test(u)));
+      },
+    ];
+    for (const f of tries) {
+      try { const u = f(); if (u.length) return { urls: [...new Set(u)].slice(0, 4), via: 'X' }; } catch (e) {}
+    }
+    return { urls: [], via: 'X', reason: 'Xの投稿から画像を取れませんでした' };
+  }
+  if (/^https?:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\//i.test(url)) return { urls: [], reason: 'Xの投稿URLではありません（プロフィール等）' };
+  try {
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': UA } });
+    if (r.getResponseCode() !== 200) return { urls: [], reason: 'ページを開けませんでした(' + r.getResponseCode() + ')' };
+    const html = r.getContentText().slice(0, 300000);
+    const m = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]*content=["']([^"']+)["']/i)
+      || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i);
+    if (!m) return { urls: [], reason: '代表画像が見つかりませんでした' };
+    return { urls: [m[1].replace(/&amp;/g, '&')], via: 'ページ' };
+  } catch (e) {
+    return { urls: [], reason: 'ページを開けませんでした' };
+  }
+}
+
+function downloadImage_(url) {
+  if (/pbs\.twimg\.com/.test(url) && !/name=/.test(url)) url += (url.indexOf('?') < 0 ? '?' : '&') + 'name=large';
+  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': UA } });
+  if (r.getResponseCode() !== 200) return null;
+  const blob = r.getBlob();
+  if (!/^image\//.test(blob.getContentType() || '')) return null;
+  if (blob.getBytes().length > 15 * 1024 * 1024) return null;
+  return blob;
+}
+
+// 1行分を取り込む。戻り値 { added: 枚数, reason }
+function fetchOshiForRow_(ss, ctx, row, member, pasted) {
+  const v = ctx.sh.getRange(row, 1, 1, ctx.sh.getLastColumn()).getValues()[0];
+  // アプリで貼り付けたURLがあればそれを優先、なければスプシのリンク
+  const links = pasted ? [pasted] : (readLinks_(ctx.sh, ctx.F, ctx.sh.getLastRow(), ctx.sh.getName())[row] || []).map(l => l.url);
+  if (!links.length) return { added: 0, reason: 'リンクがありません' };
+  const have = str_(v[ctx.F.oshi]);
+  const saved = [];
+  let reason = '';
+  for (const link of links) {
+    const found = findImageUrls_(link);
+    if (!found.urls.length) { reason = found.reason || reason; continue; }
+    for (const u of found.urls) {
+      if (have.indexOf(u) >= 0) continue;
+      const blob = downloadImage_(u);
+      if (blob) saved.push(saveOshiBlob_(blob, ctx.sh.getName(), v, ctx.F));
+    }
+    if (saved.length) break; // 最初に取れたリンクで十分
+  }
+  if (saved.length) appendOshi_(ss, ctx, row, v, saved, member, `リンクからお品書きを取得（${saved.length}枚）`);
+  logFetch_(ss, ctx.sh.getName(), row, str_(v[ctx.F.circle]), links[0], saved.length ? `取得 ${saved.length}枚` : (reason || '画像なし'));
+  return { added: saved.length, reason };
+}
+
+function logFetch_(ss, day, row, circle, link, result) {
+  let sh = ss.getSheetByName(OSHI_FETCH_SHEET);
+  if (!sh) { sh = ss.insertSheet(OSHI_FETCH_SHEET); sh.getRange(1, 1, 1, 6).setValues([['日時', '日', '行', 'サークル', 'リンク', '結果']]).setFontWeight('bold'); }
+  sh.appendRow([new Date(), day, row, circle, link, result]);
+}
+
+// アプリの「リンクから取り込む」ボタン
+function fetchOshiAction_(member, req) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_();
+    const ctx = dayCtx_(ss, {}, req.day);
+    readRow_(ctx, req); // 行ずれチェック
+    const pasted = String(req.url || '').trim();
+    if (pasted && !/^https?:\/\//i.test(pasted)) throw new Error('URLの形が正しくありません');
+    return fetchOshiForRow_(ss, ctx, Number(req.row), member, pasted || null);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// まとめて取り込む：リンクがあってお品書きが空の行を対象（定期実行用）。一度試した行は6時間あけて再挑戦
+function autoFetchOshi() {
+  const start = Date.now();
+  const ss = ss_();
+  const tried = {};
+  const log = ss.getSheetByName(OSHI_FETCH_SHEET);
+  if (log) log.getDataRange().getValues().slice(1).forEach(r => { tried[r[1] + '|' + r[2]] = r[0]; });
+  let done = 0;
+  for (const day of daySheets_(ss)) {
+    const ctx = dayCtx_(ss, {}, day);
+    const values = ctx.sh.getDataRange().getValues();
+    const links = readLinks_(ctx.sh, ctx.F, values.length, day);
+    for (let r = 1; r < values.length; r++) {
+      if (Date.now() - start > 4.5 * 60 * 1000) return Logger.log(`時間切れで中断（${done}行処理）。次回の実行で続きから`);
+      const row = r + 1;
+      if (!links[row] || str_(values[r][ctx.F.oshi])) continue;
+      const t = tried[day + '|' + row];
+      if (t instanceof Date && Date.now() - t < 6 * 3600 * 1000) continue;
+      const lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      try { fetchOshiForRow_(ss, ctx, row, '自動取得'); } catch (e) { logFetch_(ss, day, row, '', '', 'エラー: ' + e.message); }
+      finally { lock.releaseLock(); }
+      done++;
+    }
+  }
+  Logger.log(`お品書きの自動取得が終わりました（${done}行を処理）`);
+}
+
+// 1時間ごとに autoFetchOshi を動かす（1回だけ実行）
+function setupAutoFetchTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'autoFetchOshi').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('autoFetchOshi').timeBased().everyHours(1).create();
+  Logger.log('1時間ごとの自動取得を設定しました');
+}
+
+/* ========== Discord 通知 ========== */
+
+function mergeNotices_(notices) {
+  const out = [], tr = {}, dm = {};
+  notices.forEach(n => {
+    if (n.kind === 'transfer') {
+      const key = n.from + '→' + n.to;
+      if (!tr[key]) { tr[key] = { kind: 'transfer', to: n.to, from: n.from, by: n.by, labels: [] }; out.push(tr[key]); }
+      tr[key].labels.push(n.label);
+    } else if (n.kind === 'dm') {
+      if (!dm[n.to]) { dm[n.to] = { kind: 'dm', to: n.to, lines: [] }; out.push(dm[n.to]); }
+      dm[n.to].lines.push(n.text);
+    } else {
+      out.push(n);
+    }
+  });
+  return out.map(n => {
+    if (n.kind === 'transfer') {
+      return { kind: 'channel', mention: [n.to],
+        text: `🔁 分担を移行 ${n.from} → ${n.to}（操作：${n.by}）\n` + n.labels.map(l => '・' + l).join('\n') };
+    }
+    if (n.kind === 'dm') return { kind: 'dm', to: n.to, text: n.lines.join('\n') };
+    return n;
+  });
+}
+
+function sendNotice_(n) {
+  if (n.kind === 'dm') {
+    if (sendDM_(n.to, n.text)) return;
+    // Botが使えないときはチャンネルでメンション
+    return sendChannel_({ text: n.text, mention: [n.to] });
+  }
+  sendChannel_(n);
+}
+
+function sendChannel_(n) {
+  const url = PROP.getProperty('DISCORD_WEBHOOK_URL');
+  if (!url) return;
+  const ids = (n.mention || []).map(m => memberMap_().byName[m]).filter(Boolean);
+  const payload = {
+    content: (ids.length ? ids.map(id => `<@${id}>`).join(' ') + ' ' : '') + n.text,
+    allowed_mentions: { parse: [], users: ids },
+  };
+  try {
+    UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
+  } catch (e) { /* 通知の失敗で記録は止めない */ }
+}
+
+function sendDM_(memberName, text) {
+  const token = PROP.getProperty('DISCORD_BOT_TOKEN');
+  const id = memberMap_().byName[memberName];
+  if (!token || !id) return false;
+  const headers = { Authorization: 'Bot ' + token };
+  try {
+    const cache = CacheService.getScriptCache();
+    let ch = cache.get('dm_' + id);
+    if (!ch) {
+      const r = UrlFetchApp.fetch('https://discord.com/api/v10/users/@me/channels', {
+        method: 'post', contentType: 'application/json', headers, payload: JSON.stringify({ recipient_id: id }), muteHttpExceptions: true,
+      });
+      if (r.getResponseCode() !== 200) return false;
+      ch = JSON.parse(r.getContentText()).id;
+      cache.put('dm_' + id, ch, 21600);
+    }
+    const r2 = UrlFetchApp.fetch(`https://discord.com/api/v10/channels/${ch}/messages`, {
+      method: 'post', contentType: 'application/json', headers, payload: JSON.stringify({ content: text }), muteHttpExceptions: true,
+    });
+    return r2.getResponseCode() === 200;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* ========== 案内・投稿 ========== */
+
+// 案内シート: A=順番 B=アイコン C=タイトル D=対象（全員/メンバー/幹部） E=本文（Markdown）
+function getGuides_(ss, role) {
+  const sh = ss.getSheetByName(GUIDE_SHEET);
+  if (!sh) return [];
+  const allow = { guest: ['全員'], member: ['全員', 'メンバー'], admin: ['全員', 'メンバー', '幹部'] }[role] || ['全員'];
+  return sh.getDataRange().getValues().slice(1)
+    .filter(r => str_(r[2]) && (str_(r[4]) || role === 'admin') && allow.indexOf(str_(r[3]) || '全員') >= 0)
+    .sort((a, b) => (Number(a[0]) || 999) - (Number(b[0]) || 999))
+    .map(r => ({ order: Number(r[0]) || '', icon: str_(r[1]), title: str_(r[2]), audience: str_(r[3]) || '全員',
+      body: String(r[4] || ''), updatedBy: str_(r[5]), updatedAt: iso_(r[6]) }));
+}
+
+function guideSheet_(ss) {
+  let sh = ss.getSheetByName(GUIDE_SHEET);
+  if (!sh) { upgradeSheet(); sh = ss.getSheetByName(GUIDE_SHEET); }
+  sh.getRange(1, 6, 1, 2).setValues([['更新者', '更新時刻']]);
+  return sh;
+}
+
+// 幹部がアプリから案内を保存（origTitle が既存ならそのページを更新、なければ追加）
+function saveGuide_(member, req) {
+  if (!memberMap_().admin[member]) throw new Error('案内の編集は幹部のみできます');
+  const title = String(req.title || '').trim();
+  if (!title) throw new Error('タイトルを入れてください');
+  const audience = ['全員', 'メンバー', '幹部'].indexOf(req.audience) >= 0 ? req.audience : '全員';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_();
+    const sh = guideSheet_(ss);
+    const vals = sh.getDataRange().getValues();
+    const titles = vals.map(r => str_(r[2]));
+    const orig = String(req.origTitle || '').trim();
+    let row = orig ? titles.indexOf(orig) + 1 : 0;
+    if (title !== orig && titles.indexOf(title) > 0) throw new Error('同じタイトルのページがすでにあります');
+    // 他の幹部が先に保存していたら上書きしない
+    if (row > 0 && req.baseUpdatedAt && iso_(vals[row - 1][6]) && iso_(vals[row - 1][6]) !== req.baseUpdatedAt) {
+      throw new Error(`${str_(vals[row - 1][5])} さんが先に更新しています。一度閉じて開き直してください`);
+    }
+    let order = Number(req.order) || '';
+    if (!order) order = row > 0 ? (Number(vals[row - 1][0]) || '') : Math.max(0, ...vals.slice(1).map(r => Number(r[0]) || 0)) + 1;
+    const now = new Date();
+    const out = [order, String(req.icon || '📄'), title, audience, String(req.body || ''), member, now];
+    if (row > 0) sh.getRange(row, 1, 1, 7).setValues([out]);
+    else sh.appendRow(out);
+    return { savedAt: now.toISOString() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteGuide_(member, req) {
+  if (!memberMap_().admin[member]) throw new Error('案内の編集は幹部のみできます');
+  const ss = ss_();
+  const sh = guideSheet_(ss);
+  const titles = sh.getDataRange().getValues().map(r => str_(r[2]));
+  const row = titles.indexOf(String(req.title || '').trim()) + 1;
+  if (row > 1) sh.deleteRow(row);
+  return { deleted: row > 1 };
+}
+
+// 反省点・トラブル報告（「投稿」シートに追記。トラブルはDiscordにも流す）
+function savePost_(member, req) {
+  const kind = ['反省点', 'トラブル'].indexOf(req.kind) >= 0 ? req.kind : '反省点';
+  const text = String(req.text || '').trim();
+  if (!text) throw new Error('内容が空です');
+  const ss = ss_();
+  let sh = ss.getSheetByName(POST_SHEET);
+  if (!sh) { sh = ss.insertSheet(POST_SHEET); sh.getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]); }
+  sh.appendRow([new Date(), member, kind, text]);
+  if (kind === 'トラブル') sendChannel_({ text: `🚨 トラブル報告（${member}）\n${text}` });
+  return { saved: true };
+}
+
+/* ========== 振り返り ========== */
+
+function buildReview() {
+  const ss = ss_();
+  const rows = ss.getSheetByName(LOG_SHEET).getDataRange().getValues().slice(1)
+    .filter(r => ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0);
+  let sh = ss.getSheetByName('振り返り');
+  if (!sh) sh = ss.insertSheet('振り返り');
+  sh.clear();
+  const out = [['完了時刻', '日', '実行者', 'ホール', '対象', '結果', '前の完了からの分', '並び時間(分)']]
+    .concat(rows.map(r => [r[0], r[1], r[5], r[10], r[4], r[6], r[7], r[8]]));
+  sh.getRange(1, 1, out.length, out[0].length).setValues(out);
+  sh.setFrozenRows(1);
+}
+
+/* ========== シートの準備（何度実行しても安全） ========== */
+
+// 日別シートの右端に結果用の列を足し、メンバー・当日ログ・並び順シートを用意する
+function upgradeSheet() {
+  const ss = ss_();
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    let lastCol = sh.getLastColumn();
+    const header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(firstLine_);
+    // 旧名「振替先」は「移行先」に改名
+    const oldIdx = header.indexOf('振替先');
+    if (oldIdx >= 0 && header.indexOf('移行先') < 0) { sh.getRange(1, oldIdx + 1).setValue('移行先'); header[oldIdx] = '移行先'; }
+    const missing = RESULT_COLS.filter(c => header.indexOf(c) < 0);
+    if (!missing.length) return;
+    if (sh.getMaxColumns() < lastCol + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), lastCol + missing.length - sh.getMaxColumns());
+    sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setBackground('#e8f0fe').setFontWeight('bold');
+  });
+
+  let ms = ss.getSheetByName(MEMBER_SHEET);
+  if (!ms) {
+    ms = ss.insertSheet(MEMBER_SHEET);
+    ms.getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
+  }
+  ms.getRange(1, 1, 1, 4).setValues([['名前', 'Discord ID（数字・文字列として入力）', 'チーム', '幹部（○を入れる）']]);
+  ms.getRange(2, 2, 60, 1).setNumberFormat('@');
+  ms.setColumnWidth(2, 260);
+
+  let log = ss.getSheetByName(LOG_SHEET);
+  if (!log) { log = ss.insertSheet(LOG_SHEET); log.setFrozenRows(1); }
+  log.getRange(1, 1, 1, LOG_HEADER.length).setValues([LOG_HEADER]).setFontWeight('bold');
+
+  if (!ss.getSheetByName(ORDER_SHEET)) {
+    const os = ss.insertSheet(ORDER_SHEET);
+    os.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]);
+  }
+  if (!ss.getSheetByName(GUIDE_SHEET)) {
+    const gs = ss.insertSheet(GUIDE_SHEET);
+    gs.getRange(1, 1, 1, 5).setValues([['順番', 'アイコン', 'タイトル', '対象（全員/メンバー/幹部）', '本文（Markdown）']]).setFontWeight('bold');
+    gs.getRange(2, 1, DEFAULT_GUIDES.length, 5).setValues(DEFAULT_GUIDES);
+    gs.setColumnWidth(3, 240); gs.setColumnWidth(5, 600);
+    gs.getRange(2, 5, DEFAULT_GUIDES.length, 1).setWrap(true).setVerticalAlignment('top');
+    gs.setFrozenRows(1);
+  }
+  if (!ss.getSheetByName(POST_SHEET)) {
+    ss.insertSheet(POST_SHEET).getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]).setFontWeight('bold');
+  }
+  CacheService.getScriptCache().remove('members');
+}
+
+/* ========== メンバー追加 ========== */
+
+// 例: addMemberRun() の中の名前を書き換えて実行する
+function addMemberRun() {
+  addMember('新メンバー名', ''); // 第2引数はチーム名（なければ空）
+}
+
+// メンバーシートに行を足し、各日別シートの「合計」列の左に希望数の列を足す
+function addMember(name, team) {
+  name = String(name || '').trim();
+  if (!name) throw new Error('名前を指定してください');
+  const ss = ss_();
+  const ms = ss.getSheetByName(MEMBER_SHEET);
+  const names = ms.getDataRange().getDisplayValues().slice(1).map(r => String(r[0]).trim());
+  if (names.indexOf(name) < 0) {
+    ms.appendRow([name, '', team || '', '']);
+    ms.getRange(ms.getLastRow(), 2).setNumberFormat('@');
+  }
+  daySheets_(ss).forEach(sn => {
+    const sh = ss.getSheetByName(sn);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
+    if (header.indexOf(name) >= 0) return;
+    const totalIdx = header.indexOf('合計');
+    if (totalIdx < 0) throw new Error(sn + ' に「合計」列が見つかりません');
+    const col = totalIdx + 1;                 // 「合計」の列番号（1始まり）
+    const oldLast = colLetter_(col - 1);      // 今の最後のメンバー列
+    sh.insertColumnBefore(col);
+    sh.getRange(1, col).setValue(name);
+    const newLast = colLetter_(col);
+    // 「合計」「必要金額」の数式が最後のメンバー列で終わっていたら、新しい列まで広げる
+    const lastRow = sh.getLastRow();
+    if (lastRow >= 2) {
+      const rng = sh.getRange(2, col + 1, lastRow - 1, 2);
+      const fs = rng.getFormulas();
+      const re = new RegExp(':(\\$?)' + oldLast + '(\\$?\\d+)', 'g');
+      let changed = false;
+      const out = fs.map(r => r.map(f => {
+        if (!f) return f;
+        const g = f.replace(re, ':$1' + newLast + '$2');
+        if (g !== f) changed = true;
+        return g;
+      }));
+      if (changed) {
+        // 数式のないセルは値を残す
+        const vals = rng.getValues();
+        rng.setValues(out.map((r, i) => r.map((f, j) => f || vals[i][j])));
+      }
+    }
+  });
+  CacheService.getScriptCache().remove('members');
+  Logger.log(name + ' を追加しました。メンバーシートにDiscord IDを入れてください（精算シートは別途対応）');
+}
+
+function colLetter_(n) {
+  let s = '';
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+/* ========== テスト環境の作成 ========== */
+
+function setupPrototype() {
+  const ss = SpreadsheetApp.create('C109_買い物管理_試作');
+  PROP.setProperty('SPREADSHEET_ID', ss.getId());
+  ss.getActiveSheet().setName(MEMBER_SHEET);
+  ss.getSheetByName(MEMBER_SHEET).getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
+
+  const header = ['配置\n小文字注意\n\n※黄色塗りつぶしは\nシャッターサークル', 'サークル名', '頒布物', '価格']
+    .concat(DEFAULT_MEMBERS)
+    .concat(['合計\n数量', '必要金額', '当日買う人\n(直前で決めます）', '混雑記録（C108）', '委託', '優先度', '順番',
+      '備考　→ここまで印刷範囲', 'ホール', '種類']);
+  const halls = ['東123', '東123', '東123', '東7', '西', '南'];
+  const types = ['シャッター', '壁', '島', '島', '壁', '島'];
+  const blocks = ['A', 'B', 'C', 'あ', 'さ', 'ア'];
+  const buyers = ['やま', '銀閣', 'がが', 'じろ', 'あくあ', 'きつね', 'トム', '津野'];
+  const items = ['新刊セット', '新刊', 'アクリルスタンド', 'タペストリー', '既刊セット', 'ポストカード'];
+
+  ['1日目_29日(火)', '2日目_30日(水)'].forEach((name, d) => {
+    const sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold').setWrap(true);
+    const rows = [];
+    for (let i = 0; i < 24; i++) {
+      const k = (i * 7 + d * 3) % 6;
+      const row = new Array(header.length).fill('');
+      row[0] = `${blocks[k]}-${String((i * 5) % 60 + 1).padStart(2, '0')}${i % 2 ? 'b' : 'a'}`;
+      row[1] = `ダミーサークル${d + 1}-${i + 1}`;
+      row[2] = items[(i + d) % items.length];
+      row[3] = i % 5 === 3 ? '' : [500, 1000, 1500, 2000, 3000][(i + d) % 5];
+      DEFAULT_MEMBERS.forEach((m, j) => { row[4 + j] = (i + j * 3 + d) % 5 === 0 ? 1 + ((i + j) % 2) : ''; });
+      const r = i + 2;
+      row[15] = `=SUM(E${r}:O${r})`;
+      row[16] = `=D${r}*P${r}`;
+      row[17] = buyers[(i + d) % buyers.length];
+      row[20] = ['高', '中', '低'][i % 3];
+      row[21] = Math.floor(i / buyers.length) + 1;
+      row[23] = halls[k];
+      row[24] = types[k];
+      rows.push(row);
+    }
+    sh.getRange(2, 1, rows.length, header.length).setValues(rows);
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(2);
+  });
+  upgradeSheet();
+  Logger.log('テスト用スプシを作成しました: ' + ss.getUrl());
+}
+
+/* ========== 小物 ========== */
+
+function str_(v) { return v == null ? '' : String(v).trim(); }
+function num_(v) {
+  if (v === '' || v == null) return null;
+  const n = Number(v);
+  return isNaN(n) ? null : n;
+}
+function iso_(v) { return v instanceof Date ? v.toISOString() : ''; }
+
+/* ========== 案内ページの初期内容（upgradeSheet で「案内」シートが無いときだけ書き込む） ========== */
+// 列: 順番 / アイコン / タイトル / 対象（全員・メンバー・幹部） / 本文（Markdown）
+const DEFAULT_GUIDES = [
+  [1, '🤝', 'グループへの参加を検討している人へ', '全員', `> 👀 **興味を持ってくれてありがとうございます！**
+> このページは、コミケの買い出しグループに**参加しようか迷っている人**向けの紹介です。どんなグループで、参加すると何ができて、何をお願いすることになるのかをまとめました。
+> 読む時間の目安：**約5分**。気になることがあれば、参加を決める前に幹部（銀閣・がが・やま）に気軽に聞いてください。
+
+## 1. どんなグループ？
+
+### 1-1. ひとことで言うと
+**約10人で手分けして、メンバー全員の欲しいものをまとめて買う「買い出しグループ」**です。
+
+コミケは会場が広く、人気のサークルには長い列ができるので、一人で回れる数には限りがあります。このグループでは、メンバーの欲しいものを1つのリストにまとめ、**エリアごとに担当を分けて**買いに行きます。
+
+### 1-2. 規模の目安
+| 項目 | 目安（前回C108の実績） |
+| --- | --- |
+| メンバー | 約10人 |
+| 参加日 | 2日間（参加できる日だけでもOK） |
+| リストの件数 | 1日あたり200件以上（1日目 213件・2日目 241件） |
+| 回るエリア | 東・西・南ホール、企業ブース |
+
+### 1-3. 運営体制
+| 役割 | 誰 | 主にやること |
+| --- | --- | --- |
+| 幹部 | 銀閣・がが・やま | 担当の割り振り、リストの確定、当日のトラブル対応、精算 |
+| メンバー | 参加者全員 | 欲しいものの入力、当日の担当分の購入 |
+
+## 2. 参加するとできること
+
+### 2-1. 一人では回りきれない数が手に入る
+ほかのメンバーが別のエリアを回ってくれるので、自分では行けないサークルの頒布物も手に入ります。
+
+### 2-2. 当日の動きが事前に決まっている
+担当と回る順番は前日までに決まり、当日はスマホの買い物アプリで自分のリストを上から順に回るだけです。「次どこ行こう」と迷う時間がありません。
+
+### 2-3. 情報が共有される
+- おしながき画像や混雑の記録をメンバー同士で共有しています
+- 売り切れや数の制限などの情報は、Discordにすぐ流れます。自分が頼んだものが売り切れたときは、DiscordのDMで直接お知らせが届きます
+
+### 2-4. お金の計算はまとめて
+誰が誰の分をいくら立て替えたかは、幹部がまとめて計算します。その場で細かい計算をする必要はありません。
+
+## 3. 参加したらお願いすること
+
+> 🙏 **グループは「お互いさま」で成り立っています。**自分の分を買ってもらうかわりに、次のことをお願いしています。参加を決める前に、無理なくできそうか確認してください。
+
+### 3-1. 期限までに欲しいものを入力する
+- 共有のスプレッドシートに、締め切りまでに欲しいものを入力してください
+- 締め切り後の追加は担当の割り振りが崩れるので、できるだけ避けてください
+
+### 3-2. 当日、担当分を責任を持って買う
+- 幹部が割り振った担当エリアを回り、ほかのメンバーの分も買ってもらいます
+- 自分の欲しいものがないサークルにも並ぶことがあります
+
+### 3-3. 担当分のお金を立て替える
+- 担当分はいったんあなたが支払い、会期後の精算で戻ってきます
+- 自分の買い物代に加えて、担当分を立て替えられるだけのお金を持ってきてください
+
+### 3-4. 連絡ツールを使えるようにする
+- 当日はスマホで**買い物アプリ**（ブラウザで開くだけ・インストール不要）と**Discord**を使います
+- 難しい操作はありませんが、事前に一度ログインしておいてください
+
+### 3-5. 受け渡しと精算まで参加する
+- 買い物が終わったら集合して、戦利品の受け渡しと精算をします
+- 途中で帰る予定がある場合は、事前に幹部に伝えてください
+
+## 4. 参加した場合の流れ
+| 時期 | やること |
+| --- | --- |
+| 参加表明 | 幹部に参加の意思を伝える |
+| 参加が決まったら | Discord・買い物アプリ・スプレッドシートの準備 |
+| 準備期間 | 欲しいものをスプレッドシートに入力 |
+| 締め切り後 | 幹部が担当を決めて、リストを確定 |
+| 当日 | 担当分を順に買って、アプリで状態を更新 |
+| 当日の買い物後 | 戦利品の受け渡しと精算 |
+| 会期後 | 反省点の提出（次回の改善に使います） |
+
+参加が決まったら「はじめて参加する人へ（参加表明後）」で、もっと詳しい手順を案内します。
+
+## 5. 必要なもの
+| 必要なもの | 用途 |
+| --- | --- |
+| スマホ | 当日の買い物リストの確認・更新 |
+| Discord（無料） | 買い物アプリへのログイン、連絡・相談、自動通知 |
+| Googleアカウント | スプレッドシートへの入力 |
+| 通行証（チケット・リストバンド） | 入場。手配については事前に幹部に相談してください |
+| 立て替え用のお金 | 担当分の購入 |
+
+## 6. よくある質問
+
+### Q. コミケに行くのが初めてでも大丈夫？
+大丈夫です。当日の動き方やトラブル時の対応はこのアプリの「案内」にまとめてあり、困ったときはDiscordですぐに相談できます。
+
+### Q. 1日だけの参加でもいい？
+参加できる日だけでも大丈夫です。参加する日は事前に幹部に伝えてください。
+
+### Q. 欲しいものが少なくても参加していい？
+問題ありません。担当分を買ってもらえるだけで、グループとしてはとても助かります。
+
+### Q. 欲しいものが多すぎて迷惑にならない？
+入力の量に決まった上限はありません。ただ、人気のサークルが集中した場合は、幹部が優先度を調整することがあります。
+
+### Q. サークル参加や売り子と掛け持ちできる？
+前回も掛け持ちのメンバーがいました。買い物に使える時間が限られる場合は、担当を調整するので事前に幹部に相談してください。
+
+### Q. お金のトラブルが心配
+立て替えた金額はスプレッドシートで記録し、幹部が精算します。お金の受け渡しも幹部が記録するので、言った・言わないにはなりにくい仕組みです。
+
+## 7. 参加したいと思ったら
+> ✋ **幹部（銀閣・がが・やま）の誰かに「参加したい」と連絡してください。**
+> 1. 幹部に参加の意思を伝える
+> 2. Discordとスプレッドシートに招待される
+> 3. 買い物アプリにDiscordでログインし、表示されたIDを幹部に伝える
+> 4. 「はじめて参加する人へ（参加表明後）」を読んで、欲しいものの入力を始める
+>
+> 迷っている段階でも、質問だけでも歓迎です。`],
+
+  [2, '🔰', 'はじめて参加する人へ（参加表明後）', '全員', `> 🎉 **参加表明ありがとうございます！**
+> このページは、C109の買い出しチームに**はじめて参加する人**のための手引きです。準備から当日、精算までの流れと、お願いしたいことをまとめています。
+> 読む時間の目安：**約10分**。まず最後まで一度ざっと読んで、当日の前にもう一度「6. 当日の動き方」を読み返してください。わからないことは、遠慮なく幹部（銀閣・がが・やま）に聞いてください。
+
+## 0. まずはこれだけ覚えてください
+> ⭐ **大事なことは3つだけです**
+> 1. **準備中はスプレッドシート、当日は買い物アプリ**　入力する場所が時期で変わります
+> 2. **当日はアプリの「自分」タブを、上から順に回る**　行き先と買うものは全部そこに書いてあります
+> 3. **困ったら一人で抱え込まない**　Discordか幹部にすぐ相談してください
+
+## 1. このチームのしくみ
+
+### 1-1. 買い出しチームとは
+約10人で手分けして、**メンバー全員の欲しいものをまとめて買う**チームです。
+- 自分の欲しいものを、**ほかのメンバーに買ってきてもらえます**
+- そのかわり、あなたも**担当エリアで誰かの分を買います**
+- 誰がどこを回るかは事前に決めるので、当日は迷わず動けます
+- お金は会期後にまとめて精算するので、その場で細かいやりとりはしません
+
+### 1-2. 役割
+| 役割 | 誰 | 主にやること |
+| --- | --- | --- |
+| 幹部 | 銀閣・がが・やま | 担当の割り振り、リストの確定、当日のトラブル対応、精算 |
+| メンバー | あなたを含む全員 | 欲しいものの入力、当日の担当分の購入、状態の更新 |
+
+### 1-3. 使うツール
+| ツール | 何に使う | いつ使う |
+| --- | --- | --- |
+| スプレッドシート | 欲しいものリストの入力 | 準備期間 |
+| 買い物アプリ | 当日の買い物リスト、おしながき画像、案内・マニュアル | 準備期間〜当日 |
+| Discord | アプリへのログイン、連絡・相談、自動通知 | ずっと |
+
+## 2. 全体のスケジュール
+| 時期 | やること | 誰が | 使うもの |
+| --- | --- | --- | --- |
+| 参加が決まったら | 各ツールの準備 | あなた | — |
+| 準備期間 | 欲しいものをリストに書く | あなた | スプレッドシート |
+| 準備期間 | おしながき画像を付ける | あなた | 買い物アプリ |
+| 1次締め切り | リストの入力を締め切る | 全員 | スプレッドシート |
+| 担当決め | 誰がどこを回るか決める | 幹部 | — |
+| 当日 | 担当分を順に買って、状態を更新 | あなた | 買い物アプリ |
+| 当日の買い物後 | 戦利品の受け渡しと精算 | 全員＋幹部 | — |
+| 会期後 | 反省点の提出、未精算分の精算 | 全員 | 買い物アプリ |
+
+締め切りなどの具体的な日付は「全体伝達事項」と「会期中のスケジュール」で案内します。
+
+## 3. 参加が決まったらすぐやること
+- [ ] **Discordに参加する**　連絡と自動通知はすべてここに流れます。通知をオンにしておいてください
+- [ ] **買い物アプリにログインする**　共有されたURLを開いて「Discordでログイン」。表示されたIDを幹部に伝えると使えるようになります。ホーム画面に追加しておくと便利です
+- [ ] **スプレッドシートを開けるか確認する**　共有されたリンクから開いて、自分の名前の列があるか見てください
+- [ ] **参加する日程と通行証（チケット）の有無を幹部に伝える**
+
+## 4. 欲しいものリストの書き方
+
+### 4-1. 必ず埋める項目
+| 項目 | 書き方 | 例 |
+| --- | --- | --- |
+| 配置 | Webカタログの表記に合わせる | 東Ａ01a |
+| サークル名 | 正式な名前 | — |
+| 頒布物 | **一字一句、正式な名前**で | 新刊「〇〇〇〇」 |
+| 自分の名前の列 | 欲しい数を**半角数字だけ**で | 1 |
+| 価格 | わかった時点で入力 | 500 |
+
+### 4-2. 配置の書き方の注意
+- ホールの方角（東・西・南）のあとのアルファベットは**全角**、番地は**半角**です
+- 番地が1桁のときは頭に0を付けます（例：01）
+- **末尾の a / b を書き忘れない**でください。机の左右が違うと、まったく別のサークルになります
+
+### 4-3. 1つのサークルで複数買うとき
+- **同じ人が複数買う**：1行にまとめて、頒布物に全部書き、価格は合計金額にします
+- **人によって買うものが違う**：頒布物ごとに行を分けます
+
+### 4-4. やってはいけないこと
+> 🚫 **並び替え・フィルタを使わない**　全員の画面が変わってしまいます。自分だけ絞り込みたいときは「フィルタ表示」を使ってください
+> 🚫 **数量の欄に数字以外を書かない**　精算の計算がエラーになります
+
+### 4-5. おしながき画像を付ける（できれば）
+- 買い物アプリの「全体」タブでそのサークルをタップし、「＋お品書きを追加」から画像を選びます
+- スプレッドシートに書いた行は、すぐアプリに表示されます
+- 当日、買う人がその場で中身を確認できるので、とても助かります
+
+## 5. 前日までの準備
+
+### 5-1. 持ち物チェックリスト
+- [ ] 通行証（チケット・リストバンド）
+- [ ] お金（千円札と小銭を多めに）
+- [ ] 戦利品を入れる袋・封筒（本が折れないもの）
+- [ ] CDやグッズ用の緩衝材
+- [ ] スマホとモバイルバッテリー
+- [ ] 飲み物・タオル
+- [ ] 季節に合った防寒・暑さ対策
+
+### 5-2. お金について
+- 担当分は**あなたが立て替えて**買います。自分の分だけでなく、担当分の金額も見込んで持ってきてください
+- 持っていく金額の目安は、担当が決まったあとに幹部から案内します
+
+### 5-3. スマホの準備
+- **前日の夜に一度アプリを開いて、自分の担当が並んでいるか確認してください**（ログインは30日間有効。前日に開いておけば会期中に切れることはありません）
+- 「お品書きを端末に保存」を押しておくと、会場で電波が弱くても画像が見られます
+- 回る順番を変えたいときは「行く順に並び替え」で自由に並べ替えられます
+
+## 6. 当日の動き方
+> 📱 当日は**買い物アプリの「自分」タブ**だけ見れば大丈夫です。電波が切れても操作でき、つながったときに自動で送信されます（右上に「未送信 n件」と出ます）。
+
+### 6-1. 当日の大まかな流れ
+集合時間や場所は「会期中のスケジュール」で案内します。
+| 時間の目安 | やること |
+| --- | --- |
+| 朝 | 集合、通行証の受け渡し、入場 |
+| 開場 | 担当リストの上から順に買い物スタート |
+| 買い物中 | 買えたら状態を更新、困ったらDiscordで相談 |
+| 担当分が終わったら | Discordで報告、手伝いか集合場所へ |
+| 午後 | 戦利品の受け渡しと精算 |
+
+### 6-2. 買い物の手順
+1. **「自分」タブを開く**　一番上にあるのが次に行くサークルです
+2. **行をタップして詳細を見る**　頒布物、みんなの欲しい数、おしながきを確認します
+3. **列に並んだら「並び始め」を押す**（押し忘れても大丈夫。待ち時間の記録に使います）
+4. **配置の a / b を確かめて買う**　おしながきと机の上を見比べると安心です
+5. **値段を確認する**　「価格未定」の行は、実際の値段を必ず入力してください
+6. **結果のボタンを押す**　その行は下に移り、次のサークルが一番上に来ます
+
+### 6-3. ボタンの選び方
+| ボタン | こんなとき | 通知 |
+| --- | --- | --- |
+| 購入完了 | 予定どおり買えた | なし |
+| 一部だけ買えた | 数の制限で、予定より少なくしか買えなかった | Discord＋依頼した人にDM |
+| 完売 | 売り切れていた | Discord＋依頼した人にDM |
+| 変更あり（相談） | 値段や中身が違うなど、相談したい | Discord＋依頼した人にDM |
+| 後回し | 列が長いなどで後でまた来る | なし |
+| 買わない | 相談の結果、買わないことになった | 依頼した人にDM |
+| 分担を移行 | 混雑などで、ほかの人に任せたい | 任せた相手にメンション |
+
+### 6-4. 担当分が早く終わったら
+- Discordで「終わりました」と報告してください
+- アプリの「みんな」タブで、各メンバーが最後に買った場所と残りの件数がわかります。残りが多い人の手伝いに行けるととても助かります
+
+### 6-5. 困ったときは
+- まずはこの「案内」の「トラブル発生時のマニュアル」を見てください
+- 判断に迷ったら、Discordで聞くか幹部に連絡してください
+- 当日になって急に欲しいものができたときは、サークル名・頒布物・値段をメモしておいて、受け渡しのときに幹部に伝えてください
+
+## 7. 戦利品の受け渡しと精算
+
+### 7-1. 受け渡し
+- 買い物が終わったら、決められた集合場所で戦利品を依頼した人に渡します
+- 渡すときに、頒布物と数が合っているか一緒に確認してください
+
+### 7-2. 精算のしくみ
+- 誰かの分を買った金額は**立て替え**として記録され、幹部がスプレッドシートでまとめて計算します
+- 計算が終わると、**誰が誰にいくら払うか**がわかります。その場で個別に計算する必要はありません
+- お金の受け渡しは、必ず幹部に記録してもらってください
+
+## 8. 終わったあと
+- アプリの「案内」タブの「反省点を送る」から、良かった点・改善してほしい点を送ってください。次回の改善に使います
+- 当日に精算しきれなかった分は、後日幹部から連絡します
+
+## 9. よくある質問
+
+### Q. アプリの使い方が不安
+当日やるのは「自分タブを開く」「行をタップ」「結果のボタンを押す」「必要なら値段を入れる」の4つだけです。前日までに一度触っておくと安心です。
+
+### Q. 圏外で押したボタンはどうなる？
+スマホに保存され、電波が戻ったときに自動で送信されます。右上の「未送信」が消えれば送信完了です。
+
+### Q. 自分の欲しいものが少なくても参加していい？
+問題ありません。担当分を買ってもらえるだけでとても助かります。
+
+### Q. 間違えて違うものを買った・多く買ってしまった
+まず幹部に報告してください。ほかに欲しい人がいないか探し、見つからなければ買った人が引き取るのが基本です。
+
+### Q. 間違えてボタンを押した
+行をタップして「未に戻す」を押せば元に戻ります。
+
+## 10. 連絡先
+| 内容 | 相談先 |
+| --- | --- |
+| 準備・リストの入力のこと | 幹部（銀閣・がが・やま）またはDiscord |
+| 当日のトラブル | Discord、急ぎなら幹部に直接 |
+| お金・精算のこと | 幹部 |`],
+
+  [3, '📢', '全体伝達事項', 'メンバー', ''],
+  [4, '📅', '会期中のスケジュール', 'メンバー', ''],
+  [5, '🚨', 'トラブル発生時のマニュアル', 'メンバー', ''],
+  [6, '🗂️', '幹部タスクリスト', '幹部', ''],
+];
