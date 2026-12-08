@@ -25,6 +25,8 @@
     background-image: linear-gradient(45deg, transparent 50%, #fff 50%), linear-gradient(135deg, #fff 50%, transparent 50%);
     background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
   .daysel option { background: #fff; color: #000; }
+  .reload { background: var(--panel2); border-radius: 999px; padding: 5px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .xclose { position: sticky; top: 0; float: right; margin: -6px -4px 0 8px; width: 36px; height: 36px; border-radius: 50%; background: var(--panel2); color: var(--text); font-size: 18px; z-index: 2; }
   .sync { margin-left: auto; font-size: 12px; color: var(--sub); }
   .sync.pending { color: var(--warn); } .sync.off { color: var(--ng); }
   .row { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
@@ -162,6 +164,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
+const BUILD = 'comike-proto-v11'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -396,7 +399,8 @@ function render() {
     ${loginBanner()}
     <div class="top"><span class="me">${esc(S.me)}</span>${myTeam() ? `<span class="team">チーム${esc(myTeam())}</span>` : ''}
       <select id="daySel" class="daysel">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
-      <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span></div>
+      <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span>
+      <button class="reload" onclick="manualUpdate()" aria-label="更新">⟳ 更新</button></div>
     <div class="row">
       ${tabs.map(([v, l]) => `<button class="chip ${view === v ? 'on' : ''}" onclick="setView('${v}')">${esc(l)}</button>`).join('')}
     </div>
@@ -833,6 +837,36 @@ function tapCard(row) {
 }
 
 /* ===== 並び替え（≡をドラッグ、または▲▼） ===== */
+// コミケWebカタログのリンクか
+function isCatalog(url) { try { return /(^|\.)circle\.ms$/i.test(new URL(url).hostname); } catch (e) { return false; } }
+
+/* ===== 更新ボタン ===== */
+// データを取り直し、新しい画面が公開されていれば入れ替えて再読み込みする
+async function manualUpdate() {
+  if (!navigator.onLine) return toast('オフラインです。電波のあるところで押してください');
+  toast('更新しています…');
+  if (queue.length) await flush();
+  let latest = null;
+  try {
+    const r = await fetch('sw.js?ts=' + Date.now(), { cache: 'no-store' });
+    const m = (await r.text()).match(/const CACHE = '([^']+)'/);
+    latest = m && m[1];
+  } catch (e) {}
+  if (latest && latest !== BUILD) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(k => k.startsWith('comike-proto-')).map(k => caches.delete(k)));
+    } catch (e) {}
+    toast('新しい画面に入れ替えます');
+    setTimeout(() => location.reload(), 600);
+    return;
+  }
+  await refresh();
+  toast('最新の状態です');
+}
+
 /* ===== comiket-route との連携（コピペ） ===== */
 // 配置番号を「ブロック・番号・a/b」に分解（全角半角・ハイフン・空白の揺れを吸収）
 function parsePlace(text) {
@@ -928,7 +962,7 @@ function showSheet(html) {
   closeSheet();
   const m = document.createElement('div');
   m.className = 'mask';
-  m.innerHTML = `<div class="sheet" onclick="event.stopPropagation()">${html}</div>`;
+  m.innerHTML = `<div class="sheet" onclick="event.stopPropagation()"><button class="xclose" onclick="closeSheet()" aria-label="閉じる">✕</button>${html}</div>`;
   m.onclick = closeSheet;
   document.body.appendChild(m);
 }
@@ -938,7 +972,7 @@ function openActions(row) {
   if (!it) return;
   const p = priceOf(it);
   const reqTxt = Object.entries(it.req || {}).map(([m, n]) => `${esc(m)}<span class="reqn ${n > 1 ? 'multi' : ''}">×${esc(n)}</span>`).join('、');
-  const linkBtns = (it.links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}</a>`).join('');
+  const linkBtns = (it.links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(l.label)}${isCatalog(l.url) ? '（カタログ）' : ''}</a>`).join('');
   const imgs = (it.oshi || []).map(u => `<img src="${esc(u)}" loading="lazy" onclick="viewImg('${esc(u)}')">`).join('');
   showSheet(`
     <h3>${esc(it.circle)}</h3>
