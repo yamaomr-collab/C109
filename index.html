@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v31'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v32'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -368,14 +368,14 @@ async function flush() {
 }
 
 /* ===== 送れなかった操作 ===== */
-const OPNAME = { start: '並び始め', done: '購入完了', partial: '一部購入', alloc: '内訳', soldout: '完売', later: '後回し', change: '変更あり', skip: '買わない',
+const OPNAME = { morning: '受付', wallet: '財布', start: '並び始め', done: '購入完了', partial: '一部購入', alloc: '内訳', soldout: '完売', later: '後回し', change: '変更あり', skip: '買わない',
   price: '価格', transfer: '分担を移行', reset: '未に戻す', memo: 'メモ', handover: '受け渡し', reorder: '並び順', shutter: 'シャッター' };
 function openFailed() {
   if (!failed.length) return closeSheet();
   showSheet(`<div class="act"><h3>送れなかった操作</h3>
     <div class="note" style="margin-bottom:8px">「競合」は、あなたが押したあとに別の人が同じものを記録していた場合です。内容を確かめてから上書きするか、破棄してください。</div>
     ${failed.map((f, i) => `<div class="ho" style="margin-bottom:8px"><div style="padding:10px">
-      <div><b>${esc(OPNAME[f.op.type] || f.op.type)}</b> ${esc(f.op.circle || '')} <span class="team">${esc(f.op.item || '')}</span> <span class="team">${hm(f.op.at)}・${esc(String(f.op.day || '').split('_')[0])}</span></div>
+      <div><b>${esc(OPNAME[f.op.type] || f.op.type)}</b> ${esc(f.op.circle || f.op.name || f.op.add || f.op.memo || '')} <span class="team">${esc(f.op.item || '')}</span> <span class="team">${hm(f.op.at)}・${esc(String(f.op.day || '').split('_')[0])}</span></div>
       <div class="warnline">${f.conflict ? '⚔️ ' : '⚠️ '}${esc(f.error)}</div>
       <div class="grid3" style="margin-top:8px">
         <button class="btn" onclick="retryFailed(${i},false)">再送</button>
@@ -422,6 +422,7 @@ function applyLocal(op) {
     });
     return;
   }
+  if (op.type === 'morning' || op.type === 'wallet') { deskLocal(op); return; }
   if (op.type === 'handover') { S.handover = S.handover || {}; const k = (op.iid || op.row) + '|' + op.to; if (op.done) S.handover[k] = { at: op.at }; else { delete S.handover[k]; delete S.handover[op.row + '|' + op.to]; } return; }
   const it = findItem(op);
   if (!it) return;
@@ -497,6 +498,7 @@ function render() {
 
   reapplyQueue();
   if (view === 'team' && !myTeam()) view = 'mine';
+  if (view === 'desk' && !S.isAdmin) view = 'mine';
   const stale = lastSync && Date.now() - lastSync > 120000;
   const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine || stale ? 'off' : '');
   const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}${stale ? '（古い）' : ''}` : '未同期'));
@@ -507,11 +509,12 @@ function render() {
   else if (view === 'req') body = renderWishes() + renderRequests();
   else if (view === 'oshi') body = renderOshiGallery();
   else if (view === 'bank') body = renderBank();
+  else if (view === 'desk') body = S.isAdmin ? renderDesk() : '<div class="empty">幹部のみ</div>';
   else if (view === 'log') body = renderLog();
   else if (view === 'people') body = renderPeople();
   else body = renderItems();
 
-  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ['log', 'ログ'], ['guide', '案内']];
+  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ...(S.isAdmin ? [['desk', '受付']] : []), ['log', 'ログ'], ['guide', '案内']];
   app.innerHTML = `
   <header>
     ${loginBanner()}${failedBanner()}${updateBanner()}
@@ -1136,6 +1139,130 @@ function renderBank() {
     adminList = `<div class="ho"><div class="hh">幹部用：朝の確認状況<span class="cnt">${cnt}/${S.members.length}人</span></div>${rows}</div>`;
   }
   return morning + after + adminList;
+}
+
+/* ===== 幹部用：朝の受付（カンパ・通行証）とカンパ財布 ===== */
+let deskFilter = 'todo';
+function deskLocal(op) {
+  const M = S.morning; if (!M) return;
+  // 画面を描き直すたびに未送信の操作を当て直すので、足し算が二重にならないように1回だけ
+  S._ap = S._ap || {}; if (S._ap[op.id]) return; S._ap[op.id] = 1;
+  const w = M.wallet;
+  const addW = (kind, memo, amount) => { w.total += amount; w.today += amount; w.recent.unshift({ at: op.at, day: op.day, kind, memo, amount, by: S.me }); };
+  if (op.type === 'wallet') {
+    if (op.kind === 'in') addW('入金', op.memo, op.amount);
+    else if (op.kind === 'out') addW('支出', op.memo, -op.amount);
+    else if (op.kind === 'set' && op.amount !== w.total) addW('残高合わせ', op.memo || '', op.amount - w.total);
+    return;
+  }
+  if (op.add) { M.rows.push({ row: 0, name: op.add, kanpa: Number(op.kanpa) || 0, pass: op.pass || '', done: false, memo: op.memo || '', order: 9999, _pending: true }); return; }
+  const r = M.rows.find(x => x.row === op.row && x.name === op.name); if (!r) return;
+  if (op.kanpa != null && op.kanpa !== '' && !r.done) r.kanpa = Number(op.kanpa);
+  if (op.pass != null) r.pass = op.pass;
+  if (op.memo != null) r.memo = op.memo;
+  if (op.done === true && !r.done) { r.done = true; r.at = op.at; r.by = S.me; if (r.kanpa > 0) addW('カンパ', r.name, r.kanpa); }
+  if (op.done === false && r.done) { if (r.kanpa > 0) addW('カンパ取消', r.name, -r.kanpa); r.done = false; r.at = ''; }
+  r._pending = true;
+}
+function deskOp(extra) {
+  const op = Object.assign({ id: uid(), day: S.day, type: 'morning', at: new Date().toISOString() }, extra);
+  queue.push(op); ls.set(K.queue, queue); applyLocal(op); ls.set(K.state + S.day, S); render(); flush();
+}
+function deskRow(i) { return (S.morning.rows || [])[i]; }
+function renderDesk() {
+  const M = S.morning;
+  if (!M) return '<div class="empty">読み込み中…（サーバーの更新が必要な場合があります）</div>';
+  const rows = M.rows || [];
+  const done = rows.filter(r => r.done), todo = rows.filter(r => !r.done);
+  const expect = rows.reduce((a, r) => a + r.kanpa, 0), got = done.reduce((a, r) => a + r.kanpa, 0);
+  const passCnt = {};
+  rows.forEach(r => { const k = r.pass || '未設定'; passCnt[k] = passCnt[k] || { all: 0, done: 0 }; passCnt[k].all++; if (r.done) passCnt[k].done++; });
+  const w = M.wallet;
+  const head = `<div class="ho"><div class="hh">👛 カンパ財布<span class="cnt">${esc(String(S.day).split('_')[0])}の出入り ${w.today >= 0 ? '+' : '−'}${yen(Math.abs(w.today))}</span></div>
+    <div style="padding:12px">
+      <div class="bankrow total"><span>財布の中身（合計）</span><b>${yen(w.total)}</b></div>
+      <div class="grid3" style="margin-top:10px">
+        <button class="btn" onclick="walletEntry('in')">＋ 入れた</button>
+        <button class="btn" onclick="walletEntry('out')">− 使った</button>
+        <button class="btn" onclick="walletEntry('set')">残高合わせ</button></div>
+      ${w.recent.length ? `<details style="margin-top:10px"><summary class="team">最近の出入り</summary>${w.recent.slice(0, 15).map(e => `<div class="bankrow"><span>${hm(e.at)} ${esc(e.kind)} ${esc(e.memo)} <span class="team">${esc(e.by)}</span></span><b style="${e.amount < 0 ? 'color:var(--ng)' : ''}">${e.amount < 0 ? '−' : '+'}${yen(Math.abs(e.amount))}</b></div>`).join('')}</details>` : ''}
+    </div></div>`;
+  const summary = `<div class="ho"><div class="hh">☀️ 朝の受付<span class="cnt ${todo.length ? '' : 'all'}">${done.length}/${rows.length}人 完了</span></div>
+    <div style="padding:12px">
+      <div class="bankrow"><span>カンパ 受け取り済み</span><b>${yen(got)} / ${yen(expect)}</b></div>
+      <div class="team" style="margin-top:6px">${Object.entries(passCnt).map(([k, c]) => `${esc(k)} ${c.done}/${c.all}`).join('　')}</div>
+    </div></div>`;
+  const seg = `<div class="seg"><button class="${deskFilter === 'todo' ? 'on' : ''}" onclick="deskFilter='todo';render()">未対応 ${todo.length}</button>
+    <button class="${deskFilter === 'all' ? 'on' : ''}" onclick="deskFilter='all';render()">全員</button></div>`;
+  const list = rows.map((r, i) => ({ r, i })).filter(x => deskFilter === 'all' || !x.r.done);
+  const html = list.length ? `<div class="ho">${list.map(({ r, i }) => `<div class="hi ${r.done ? 'done' : ''}" style="align-items:center">
+      <span class="chk" onclick="deskToggle(${i})">${r.done ? '✓' : ''}</span>
+      <div style="flex:1;min-width:0" onclick="deskEdit(${i})"><b>${esc(r.name)}</b>${r._pending ? ' <span class="team">送信待ち</span>' : ''}
+        <div class="item">${r.pass ? '🎫 ' + esc(r.pass) : '<span style="color:var(--warn)">🎫 通行証 未設定</span>'}${r.memo ? '　' + esc(r.memo) : ''}</div>
+        ${r.done ? `<div class="team">✓ ${hm(r.at)} ${esc(r.by || '')}</div>` : ''}</div>
+      <span class="n" onclick="deskEdit(${i})">${r.kanpa ? yen(r.kanpa) : '—'}</span></div>`).join('')}</div>`
+    : '<div class="empty">全員の対応が終わりました 🎉</div>';
+  return head + summary + seg + html + `<button class="gcard" onclick="deskAdd()" style="justify-content:center;border-style:dashed"><b>＋ 人を追加</b></button>
+    <div class="note" style="margin:8px 2px">✓を押すと「対応完了」：カンパが財布に入ります（取り消すと財布からも戻します）。名前を押すと金額・通行証・メモを変更</div>`;
+}
+function deskToggle(i) {
+  const r = deskRow(i); if (!r) return;
+  if (!r.row) return toast('送信中です。少し待ってください');
+  if (r.done) { if (!confirm(`${r.name} さんの完了を取り消します。カンパ ${yen(r.kanpa)} は財布から戻します`)) return; }
+  else if (!r.pass && !confirm(`${r.name} さんの通行証が未設定です。このまま完了にしますか？`)) return;
+  deskOp({ row: r.row, name: r.name, done: !r.done });
+  toast(r.done ? '完了にしました' : '取り消しました');
+}
+function passOptions(cur) {
+  const set = new Set([...(S.morning.passTypes || []), ...(S.morning.rows || []).map(r => r.pass).filter(Boolean)]);
+  return [...set].map(p => `<option value="${esc(p)}"></option>`).join('');
+}
+function deskEdit(i) {
+  const r = deskRow(i); if (!r) return;
+  if (!r.row) return toast('送信中です。少し待ってください');
+  showSheet(`<div class="act"><h3>${esc(r.name)}</h3>
+    <div class="qp"><label>カンパ額<input id="dK" type="number" inputmode="numeric" value="${esc(r.kanpa)}" ${r.done ? 'disabled' : ''}></label>
+      <label>通行証<input id="dP" list="passList" value="${esc(r.pass)}" placeholder="選ぶか入力"><datalist id="passList">${passOptions()}</datalist></label></div>
+    <div class="field"><input id="dM" value="${esc(r.memo)}" placeholder="メモ（例：1000円は後払い）"></div>
+    ${r.done ? '<div class="team">対応済みのため金額は変えられません（先に✓を取り消す）</div>' : ''}
+    <div class="grid3 abtn" style="grid-template-columns:1fr 1fr">
+      <button class="btn pri" onclick="deskSave(${i},false)">保存</button>
+      ${r.done ? '<button class="btn" onclick="closeSheet()">閉じる</button>' : `<button class="btn ok" onclick="deskSave(${i},true)">保存して完了</button>`}</div></div>`);
+}
+function deskSave(i, finish) {
+  const r = deskRow(i); if (!r) return;
+  const k = document.getElementById('dK').value, p = document.getElementById('dP').value.trim(), m = document.getElementById('dM').value.trim();
+  const ex = { row: r.row, name: r.name, pass: p, memo: m };
+  if (!r.done) ex.kanpa = k === '' ? 0 : Number(k);
+  if (finish) ex.done = true;
+  closeSheet(); deskOp(ex); toast(finish ? '完了にしました' : '保存しました');
+}
+function deskAdd() {
+  showSheet(`<div class="act"><h3>人を追加</h3>
+    <div class="field"><input id="aN" placeholder="名前（例：matsu）"></div>
+    <div class="qp"><label>カンパ額<input id="aK" type="number" inputmode="numeric" value="0"></label>
+      <label>通行証<input id="aP" list="passList2" placeholder="選ぶか入力"><datalist id="passList2">${passOptions()}</datalist></label></div>
+    <button class="btn pri" style="width:100%" onclick="deskAddSave()">追加</button></div>`);
+}
+function deskAddSave() {
+  const n = document.getElementById('aN').value.trim(); if (!n) return toast('名前を入れてください');
+  closeSheet(); deskOp({ add: n, kanpa: Number(document.getElementById('aK').value) || 0, pass: document.getElementById('aP').value.trim() });
+}
+function walletEntry(kind) {
+  const title = { in: '財布に入れた', out: '財布から使った', set: '財布を数えた金額に合わせる' }[kind];
+  showSheet(`<div class="act"><h3>${title}</h3>
+    <div class="qp"><label>${kind === 'set' ? '数えた金額' : '金額'}<input id="wA" type="number" inputmode="numeric" ${kind === 'set' ? `value="${esc(S.morning.wallet.total)}"` : ''}></label>
+      <label>${kind === 'out' ? '何に使った（必須）' : 'メモ'}<input id="wM" placeholder="${kind === 'out' ? '例：ガムテープ' : kind === 'in' ? '例：前日の残り' : ''}"></label></div>
+    <button class="btn pri" style="width:100%" onclick="walletSave('${kind}')">記録</button></div>`);
+}
+function walletSave(kind) {
+  const a = document.getElementById('wA').value, m = document.getElementById('wM').value.trim();
+  if (a === '' || !(Number(a) >= 0)) return toast('金額を入れてください');
+  if (kind === 'out' && !m) return toast('何に使ったかを入れてください');
+  closeSheet();
+  const op = { id: uid(), day: S.day, type: 'wallet', kind, amount: Math.round(Number(a)), memo: m, at: new Date().toISOString() };
+  queue.push(op); ls.set(K.queue, queue); applyLocal(op); ls.set(K.state + S.day, S); render(); flush();
+  toast('記録しました');
 }
 
 function renderLog() {
