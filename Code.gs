@@ -1566,13 +1566,21 @@ function getReports_(ss, day) {
     const o = out[n] = out[n] || {};
     if (k === '買い物完了') { o.done = { at: iso_(r[4]), eta: iso_(r[3]) }; delete o.arrived; }
     else if (k === '到着') o.arrived = { at: iso_(r[4]) };
-    else if (k === '取消') delete out[n];
+    else if (k === '取消') { delete o.done; delete o.arrived; }
+    else if (MORNING_KINDS[k]) o[MORNING_KINDS[k]] = { at: iso_(r[4]) };
+    else if (k === '朝の取消') { delete o.wake; delete o.leave; delete o.meet; }
   });
   return out;
 }
+// 当日朝の点呼（起床 → 出発 → 集合場所に到着）。通知はせず、アプリの一覧で見る
+const MORNING_KINDS = { '起床': 'wake', '出発': 'leave', '集合場所に到着': 'meet' };
 function setReport_(ss, member, op) {
-  const kind = { done: '買い物完了', arrived: '到着', reset: '取消' }[op.kind];
+  const kind = { done: '買い物完了', arrived: '到着', reset: '取消', wake: '起床', leave: '出発', meet: '集合場所に到着', mreset: '朝の取消' }[op.kind];
   if (!kind) throw new Error('報告の種類が不正です');
+  if (MORNING_KINDS[kind] || kind === '朝の取消') {
+    reportSheet_(ss).appendRow([op.day, member, kind, '', new Date(op.at || Date.now()), '']);
+    return [];
+  }
   const names = memberMap_().names;
   const to = (op.to || []).filter(n => n !== member && names.indexOf(n) >= 0);
   const eta = op.kind === 'done' && op.eta ? new Date(op.eta) : '';
