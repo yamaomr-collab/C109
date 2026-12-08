@@ -22,6 +22,7 @@ const GUIDE_SHEET = '案内';
 const POST_SHEET = '投稿';
 const HANDOVER_SHEET = '受け渡し';
 const BANK_SHEET = '銀行';
+const WISH_SHEET = 'リクエスト';
 const BANK_BUFFER = 20000; // 朝の確認で、必要額に上乗せして持っておく金額
 const DAY_SHEET_PATTERN = /^\d日目_/;
 // 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
@@ -71,6 +72,10 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, uploadOshi_(user.member, req)));
       case 'fetchOshi':
         return json_(Object.assign({ ok: true, me: user.member }, fetchOshiAction_(user.member, req)));
+      case 'wish':
+        return json_(Object.assign({ ok: true, me: user.member }, addWish_(user.member, req)));
+      case 'wishDecide':
+        return json_(Object.assign({ ok: true, me: user.member }, decideWish_(user.member, req)));
       case 'bankCheck':
         return json_(Object.assign({ ok: true, me: user.member }, bankCheck_(user.member, req)));
       case 'post':
@@ -260,6 +265,7 @@ function getState_(day, me) {
     myOrder: getOrder_(ss, me, day),
     handover: getHandover_(ss, day),
     bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
+    wishes: getWishes_(ss, day),
     log: recentLog_(ss, 40),
     latest: latestByMember_(ss, day, mm.team),
     serverTime: new Date().toISOString(), serverVersion: SERVER_VERSION,
@@ -359,6 +365,82 @@ function setHandover_(ss, member, op) {
   const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member];
   if (idx > 0) sh.getRange(idx + 1, 1, 1, 7).setValues([rowVals]);
   else if (op.done) sh.appendRow(rowVals);
+}
+
+/* ========== 欲しい！リクエスト ========== */
+// リクエストシート: ID / 日 / 行 / サークル / 頒布物 / 依頼者 / 数 / メモ / 状態 / 処理者 / 申請時刻 / 処理時刻 / 理由
+const WISH_HEADER = ['ID', '日', '行', 'サークル', '頒布物', '依頼者', '数', 'メモ', '状態', '処理者', '申請時刻', '処理時刻', '理由'];
+
+function wishSheet_(ss) {
+  let sh = ss.getSheetByName(WISH_SHEET);
+  if (!sh) { sh = ss.insertSheet(WISH_SHEET); sh.getRange(1, 1, 1, WISH_HEADER.length).setValues([WISH_HEADER]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  return sh;
+}
+
+function getWishes_(ss, day) {
+  const sh = ss.getSheetByName(WISH_SHEET);
+  if (!sh) return [];
+  return sh.getDataRange().getValues().slice(1).filter(r => r[1] === day).map(r => ({
+    id: str_(r[0]), row: Number(r[2]), circle: str_(r[3]), item: str_(r[4]), member: str_(r[5]), qty: Number(r[6]) || 1,
+    memo: str_(r[7]), status: str_(r[8]) || '申請中', by: str_(r[9]), at: iso_(r[10]), doneAt: iso_(r[11]), reason: str_(r[12]),
+  }));
+}
+
+function addWish_(member, req) {
+  const qty = Math.max(1, Math.min(20, Math.round(Number(req.qty) || 1)));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let label, owner;
+  try {
+    const ss = ss_();
+    const ctx = dayCtx_(ss, {}, req.day);
+    const v = readRow_(ctx, req);
+    label = `${str_(v[ctx.F.place])} ${str_(v[ctx.F.circle])}「${str_(v[ctx.F.item])}」`;
+    owner = str_(v[ctx.F.transfer]) || str_(v[ctx.F.buyer]);
+    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    wishSheet_(ss).appendRow([id, req.day, Number(req.row), str_(v[ctx.F.circle]), str_(v[ctx.F.item]), member, qty, String(req.memo || ''), '申請中', '', new Date(), '', '']);
+  } finally {
+    lock.releaseLock();
+  }
+  const mm = memberMap_();
+  const text = `🙋 欲しい！リクエスト：${member} さん → ${label} ×${qty}${req.memo ? '\nメモ：' + req.memo : ''}\n（幹部がアプリで承認すると希望数に反映されます）`;
+  const to = Object.keys(mm.admin).concat(owner && owner !== member ? [owner] : []).filter((x, i, a) => x !== member && a.indexOf(x) === i);
+  sendChannel_({ text, mention: to });
+  return { saved: true };
+}
+
+// 幹部が承認すると、日別シートの依頼者の希望数に足す
+function decideWish_(member, req) {
+  if (!memberMap_().admin[member]) throw new Error('承認・却下は幹部のみできます');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let w;
+  try {
+    const ss = ss_();
+    const sh = wishSheet_(ss);
+    const vals = sh.getDataRange().getValues();
+    const i = vals.findIndex((r, k) => k > 0 && str_(r[0]) === String(req.id));
+    if (i < 0) throw new Error('リクエストが見つかりません');
+    w = vals[i];
+    if (str_(w[8]) && str_(w[8]) !== '申請中') throw new Error(`すでに「${str_(w[8])}」になっています`);
+    if (req.approve) {
+      const ctx = dayCtx_(ss, {}, w[1]);
+      const v = readRow_(ctx, { row: w[2], circle: w[3] });
+      const col = ctx.F.m[str_(w[5])];
+      if (col == null) throw new Error(`${w[5]} さんの希望数の列がありません（addMember で追加してください）`);
+      const cur = Number(v[col]) || 0;
+      ctx.sh.getRange(Number(w[2]), col + 1).setValue(cur + Number(w[6]));
+    }
+    sh.getRange(i + 1, 9, 1, 5).setValues([[req.approve ? '承認' : '却下', member, w[10], new Date(), String(req.reason || '')]]);
+    try { CacheService.getScriptCache().remove('links_' + w[1]); } catch (e) {}
+  } finally {
+    lock.releaseLock();
+  }
+  const text = req.approve
+    ? `✅ 欲しい！リクエストが承認されました：${w[3]}「${w[4]}」×${w[6]}（${member}）`
+    : `🙅 欲しい！リクエストは見送りになりました：${w[3]}「${w[4]}」×${w[6]}（${member}）${req.reason ? '\n理由：' + req.reason : ''}`;
+  if (!sendDM_(str_(w[5]), text)) sendChannel_({ text, mention: [str_(w[5])] });
+  return { decided: true };
 }
 
 /* ========== 銀行（朝の所持金確認） ========== */

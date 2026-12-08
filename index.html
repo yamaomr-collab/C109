@@ -64,6 +64,18 @@
   .ver { text-align: center; font-size: 11px; color: var(--sub); margin: 24px 0 8px; }
   .ver.ng { color: var(--warn); }
   .ok-t { color: var(--ok); }
+  .ogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .otile { position: relative; padding: 0; border-radius: 12px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); aspect-ratio: 3 / 4; }
+  .otile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .otile .ocap { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; background: linear-gradient(transparent, #000d); text-align: left; font-size: 12px; color: #fff; }
+  .otile .ocap b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .otile .ocap span { color: #cfd6e6; }
+  .otile .ocount { position: absolute; top: 6px; left: 6px; background: #000a; color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 6px; }
+  .otile .obadge { position: absolute; top: 6px; right: 6px; background: #ff6fa8; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
+  .otile .obadge.w { background: var(--warn); color: #000; }
+  .viewer .vhead { padding: calc(14px + env(safe-area-inset-top)) 80px 10px 14px; background: var(--panel); }
+  .viewer .vitems { background: var(--panel); padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); }
+  .viewer .vitem { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
   .bankrow { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; font-size: 14px; color: var(--sub); }
   .bankrow b { color: var(--text); font-size: 16px; }
   .bankrow.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; color: var(--text); font-weight: 700; }
@@ -106,7 +118,7 @@
   .btn.pri { background: var(--accent); color: #fff; } .btn.ok { background: var(--ok); color: #fff; }
   .btn.ng { background: var(--ng); color: #fff; } .btn.warn { background: var(--warn); color: #000; }
   .btn.purple { background: #6b5cff; color: #fff; }
-  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 10; display: flex; align-items: flex-end; }
+  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 35; display: flex; align-items: flex-end; }
   .sheet { width: 100%; background: var(--panel); border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
     max-height: 90vh; overflow-y: auto; }
   .sheet h3 { margin: 0 0 2px; font-size: 17px; }
@@ -121,7 +133,7 @@
   .oshis img { height: 120px; border-radius: 8px; background: var(--panel2); }
   .viewer { position: fixed; inset: 0; background: #000; z-index: 30; overflow: auto; }
   .viewer img { width: 100%; display: block; }
-  .viewer button { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 10px; background: #000a; color: #fff; padding: 8px 14px; border-radius: 999px; }
+  .viewer .vclose { z-index: 2; position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 10px; background: #000a; color: #fff; padding: 8px 14px; border-radius: 999px; }
   .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #000c; color: #fff;
     padding: 10px 14px; border-radius: 10px; z-index: 40; font-size: 14px; max-width: 90vw; }
   .login { text-align: center; padding: 80px 20px; }
@@ -164,7 +176,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v11'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v12'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -187,6 +199,7 @@ let S = null;
 let queue = ls.get(K.queue, []);
 let view = ls.get(K.view, 'mine'); // mine | team | all | people | handover | log | guide
 let hoMode = 'give'; // give | get | all
+let oshiHall = 'all';
 let guideOpen = null; // 開いている案内のタイトル
 let guideEdit = null; // 編集中の案内 {origTitle, title, icon, audience, order, body, baseUpdatedAt, tab}
 let onlyOpen = true;
@@ -387,13 +400,14 @@ function render() {
   let body = '';
   if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
   else if (view === 'handover') body = renderHandover();
-  else if (view === 'req') body = renderRequests();
+  else if (view === 'req') body = renderWishes() + renderRequests();
+  else if (view === 'oshi') body = renderOshiGallery();
   else if (view === 'bank') body = renderBank();
   else if (view === 'log') body = renderLog();
   else if (view === 'people') body = renderPeople();
   else body = renderItems();
 
-  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['people', 'イマココ'], ['req', '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ['log', 'ログ'], ['guide', '案内']];
+  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['oshi', 'お品書き'], ['people', 'イマココ'], ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ['log', 'ログ'], ['guide', '案内']];
   app.innerHTML = `
   <header>
     ${loginBanner()}
@@ -698,6 +712,109 @@ function toggleHo(row, to, giver) {
   const op = { id: uid(), day: S.day, type: 'handover', row, circle: it.circle, to, giver, done, at: new Date().toISOString() };
   queue.push(op); ls.set(K.queue, queue); ls.set(K.state + S.day, S);
   render(); flush();
+}
+
+/* ===== お品書き一覧と「欲しい！」 ===== */
+const pendingWishes = () => ((S && S.wishes) || []).filter(w => w.status === '申請中');
+function oshiGroups() {
+  const g = {};
+  S.items.filter(it => (it.oshi || []).length).forEach(it => {
+    const k = it.place + '|' + it.circle;
+    const x = g[k] = g[k] || { key: k, place: it.place, circle: it.circle, hall: it.hall, type: it.type, imgs: [], items: [] };
+    it.oshi.forEach(u => { if (!x.imgs.includes(u)) x.imgs.push(u); });
+    x.items.push(it);
+  });
+  return Object.values(g).sort((a, b) => (a.hall || '').localeCompare(b.hall || '', 'ja') || a.place.localeCompare(b.place, 'ja'));
+}
+function renderOshiGallery() {
+  const all = oshiGroups();
+  if (!all.length) return '<div class="empty">お品書きがまだありません<br><small>サークルの詳細画面から追加できます</small></div>';
+  const halls = [...new Set(all.map(g => g.hall).filter(Boolean))];
+  const list = oshiHall === 'all' ? all : all.filter(g => g.hall === oshiHall);
+  const chips = `<div class="row" style="margin:0 0 10px">${[['all', 'ぜんぶ']].concat(halls.map(h => [h, h])).map(([v, l]) =>
+    `<button class="chip sm ${oshiHall === v ? 'on' : ''}" onclick="oshiHall='${esc(v)}';render()">${esc(l)}</button>`).join('')}<span class="team" style="margin-left:auto;align-self:center">${list.length}サークル</span></div>`;
+  const myW = new Set(((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中').map(w => w.row));
+  return chips + `<div class="ogrid">${list.map(g => {
+    const mine = g.items.some(it => (it.req || {})[S.me] > 0);
+    const wish = g.items.some(it => myW.has(it.row));
+    return `<button class="otile" onclick="openOshiView('${esc(g.key)}')">
+      <img src="${esc(g.imgs[0])}" loading="lazy" alt="">
+      ${g.imgs.length > 1 ? `<span class="ocount">${g.imgs.length}枚</span>` : ''}
+      ${mine ? '<span class="obadge">依頼中</span>' : wish ? '<span class="obadge w">申請中</span>' : ''}
+      <div class="ocap"><b>${esc(g.circle)}</b><span>${esc(g.place)}</span></div></button>`;
+  }).join('')}</div>`;
+}
+function openOshiView(key) {
+  const g = oshiGroups().find(x => x.key === key);
+  if (!g) return;
+  const v = document.createElement('div');
+  v.className = 'viewer';
+  const myW = ((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中');
+  v.innerHTML = `<button class="vclose" onclick="this.parentNode.remove()">✕ 閉じる</button>
+    <div class="vhead"><div class="meta">${typeTag(g.type)}<span>${esc(g.hall)}</span><b style="color:#fff">${esc(g.place)}</b></div>
+      <div class="circle" style="font-size:18px">${esc(g.circle)}</div></div>
+    ${g.imgs.map(u => `<img src="${esc(u)}">`).join('')}
+    <div class="vitems">${g.items.map(it => {
+      const have = (it.req || {})[S.me] || 0;
+      const pend = myW.filter(w => w.row === it.row).reduce((a, w) => a + w.qty, 0);
+      const p = priceOf(it);
+      return `<div class="vitem"><div style="flex:1;min-width:0"><b>${esc(it.item)}</b>
+        <div class="team">${p == null ? '価格未定' : yen(p)}・担当 ${esc(owner(it) || '未定')}${have ? `・<span class="pink">依頼中×${have}</span>` : ''}${pend ? `・<span style="color:var(--warn)">申請中×${pend}</span>` : ''}</div></div>
+        <button class="btn pri" style="flex:none;padding:10px 14px" onclick="openWish(${it.row})">🙋 欲しい！</button></div>`;
+    }).join('')}</div>`;
+  document.body.appendChild(v);
+}
+function openWish(row) {
+  const it = S.items.find(i => i.row === row);
+  showSheet(`<h3>🙋 欲しい！リクエスト</h3>
+    <div class="item">${esc(it.circle)}「${esc(it.item)}」${priceOf(it) != null ? '　' + yen(priceOf(it)) : ''}</div>
+    <div class="field"><label>数</label>
+      <button class="chip" onclick="const q=document.getElementById('wQty');q.value=Math.max(1,(+q.value||1)-1)">−</button>
+      <input id="wQty" type="number" inputmode="numeric" value="1" style="text-align:center;max-width:80px">
+      <button class="chip" onclick="const q=document.getElementById('wQty');q.value=(+q.value||0)+1">＋</button></div>
+    <div class="field"><label>メモ</label><input id="wMemo" placeholder="例：新刊セットだけでOK"></div>
+    <div class="team" style="margin-top:8px">幹部が承認すると、あなたの希望数に追加されます。担当と幹部にDiscordで通知されます。</div>
+    <div class="grid"><button class="btn" onclick="closeSheet()">やめる</button><button class="btn pri" onclick="sendWish(${row})">リクエストする</button></div>`);
+}
+async function sendWish(row) {
+  const it = S.items.find(i => i.row === row);
+  const qty = Number(document.getElementById('wQty').value) || 1;
+  const memo = document.getElementById('wMemo').value.trim();
+  if (!navigator.onLine) return toast('オフラインのため送れません');
+  try {
+    await api({ action: 'wish', day: S.day, row, circle: it.circle, qty, memo });
+    S.wishes = (S.wishes || []).concat([{ id: 'tmp', row, circle: it.circle, item: it.item, member: S.me, qty, memo, status: '申請中', at: new Date().toISOString() }]);
+    closeSheet(); document.querySelectorAll('.viewer').forEach(v => v.remove());
+    toast('リクエストしました'); render();
+  } catch (e) { toast('送れませんでした：' + e.message); }
+}
+function renderWishes() {
+  const ws = (S.wishes || []);
+  const mine = ws.filter(w => w.member === S.me);
+  const pend = pendingWishes();
+  let html = '';
+  if (S.isAdmin && pend.length) {
+    html += `<div class="ho"><div class="hh">🔔 承認待ちのリクエスト<span class="cnt">${pend.length}件</span></div>${pend.map(w => `
+      <div class="hi" style="cursor:default"><div style="flex:1;min-width:0"><b>${esc(w.member)}</b> → ${esc(w.circle)}「${esc(w.item)}」<span class="pink">×${esc(w.qty)}</span>
+        ${w.memo ? `<div class="team">メモ：${esc(w.memo)}</div>` : ''}<div class="team">${hm(w.at)}</div></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><button class="chip on" onclick="decideWish('${esc(w.id)}',true)">承認</button>
+        <button class="chip" onclick="decideWish('${esc(w.id)}',false)">見送り</button></div></div>`).join('')}</div>`;
+  }
+  if (mine.length) {
+    const col = { '申請中': 'var(--warn)', '承認': 'var(--ok)', '却下': 'var(--sub)' };
+    html += `<div class="ho"><div class="hh">🙋 自分のリクエスト<span class="cnt">${mine.length}件</span></div>${mine.map(w => `
+      <div class="hi" style="cursor:default"><div style="flex:1;min-width:0">${esc(w.circle)}「${esc(w.item)}」×${esc(w.qty)}
+        ${w.reason ? `<div class="team">理由：${esc(w.reason)}</div>` : ''}</div>
+        <span style="color:${col[w.status] || 'var(--sub)'};font-weight:700">${w.status === '却下' ? '見送り' : esc(w.status)}</span></div>`).join('')}</div>`;
+  }
+  return html;
+}
+async function decideWish(id, approve) {
+  let reason = '';
+  if (!approve) { reason = prompt('見送りの理由（リクエストした人に送られます）', '') ; if (reason == null) return; }
+  else if (!confirm('承認すると、その人の希望数に追加されます。よろしいですか？')) return;
+  try { await api({ action: 'wishDecide', id, approve, reason }); toast(approve ? '承認しました' : '見送りにしました'); await refresh(); }
+  catch (e) { toast('できませんでした：' + e.message); }
 }
 
 /* ===== 依頼物（自分が頼んだもの） ===== */
@@ -1050,8 +1167,8 @@ function doTransfer(rowsCsv, to) {
 function viewImg(u) {
   const v = document.createElement('div');
   v.className = 'viewer';
-  v.innerHTML = `<button>閉じる</button><img src="${esc(u)}">`;
-  v.querySelector('button').onclick = () => v.remove();
+  v.innerHTML = `<button class="vclose">✕ 閉じる</button><img src="${esc(u)}">`;
+  v.querySelector('.vclose').onclick = () => v.remove();
   document.body.appendChild(v);
 }
 let uploadRow = null;
