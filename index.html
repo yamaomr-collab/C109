@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v28'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v29'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -497,8 +497,9 @@ function render() {
 
   reapplyQueue();
   if (view === 'team' && !myTeam()) view = 'mine';
-  const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine ? 'off' : '');
-  const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}` : ''));
+  const stale = lastSync && Date.now() - lastSync > 120000;
+  const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine || stale ? 'off' : '');
+  const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}${stale ? '（古い）' : ''}` : '未同期'));
 
   let body = '';
   if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
@@ -513,7 +514,7 @@ function render() {
   const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ['log', 'ログ'], ['guide', '案内']];
   app.innerHTML = `
   <header>
-    ${loginBanner()}${failedBanner()}
+    ${loginBanner()}${failedBanner()}${updateBanner()}
     <div class="top"><span class="me">${esc(S.me)}</span>${myTeam() ? `<span class="team">チーム${esc(myTeam())}</span>` : ''}
       <select id="daySel" class="daysel">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span>
@@ -1178,6 +1179,34 @@ function isCatalog(url) { try { return /(^|\.)circle\.ms$/i.test(new URL(url).ho
 
 /* ===== 更新ボタン ===== */
 // データを取り直し、新しい画面が公開されていれば入れ替えて再読み込みする
+// 新しい画面が公開されていないか、裏で確認（5分に1回まで。復帰時は1分）
+let lastUpdCheck = 0, newBuild = null;
+async function autoUpdateCheck(wakeUp) {
+  if (!navigator.onLine || Date.now() - lastUpdCheck < (wakeUp ? 60000 : 300000)) return;
+  lastUpdCheck = Date.now();
+  try {
+    const r = await fetch('sw.js?ts=' + Date.now(), { cache: 'no-store' });
+    const m = (await r.text()).match(/const CACHE = '([^']+)'/);
+    if (!m || m[1] === BUILD) return;
+    newBuild = m[1];
+    const busy = queue.length || document.querySelector('.mask') || guideEdit || sortMode || selectMode;
+    // 入れ替えたのにまだ古い画面が届く（公開直後は数分かかる）ときは、自動では繰り返さない
+    const tried = ls.get('cm_upd_try', null);
+    const recent = tried && tried.to === newBuild && Date.now() - tried.at < 15 * 60000;
+    if (!busy && !recent) { ls.set('cm_upd_try', { to: newBuild, at: Date.now() }); return applyNewBuild(); }
+    render();
+  } catch (e) {}
+}
+async function applyNewBuild() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update();
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('comike-proto-')).map(k => caches.delete(k)));
+  } catch (e) {}
+  location.reload();
+}
+function updateBanner() { return newBuild && newBuild !== BUILD ? `<div class="banner">新しい画面があります<button onclick="applyNewBuild()">入れ替える</button></div>` : ''; }
 async function manualUpdate() {
   if (!navigator.onLine) return toast('オフラインです。電波のあるところで押してください');
   toast('更新しています…');
@@ -1587,11 +1616,15 @@ async function importTo(it) {
   if (IMPORT_MODE && !token) toast('先にこの画面でDiscordログインしてから、もう一度カタログでボタンを押してください');
 })();
 setInterval(flush, CONFIG.FLUSH_MS);
-setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, CONFIG.POLL_MS);
+setInterval(() => { if (document.visibilityState === 'visible') { refresh(); autoUpdateCheck(); } }, CONFIG.POLL_MS);
 window.addEventListener('online', () => { flush(); refresh(); });
 window.addEventListener('offline', render);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { flush(); refresh(); } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// iPhoneのホーム画面アプリは、閉じても裏で止まっているだけのことが多い。戻ってきたら必ず取り直す
+const wake = () => { if (document.visibilityState === 'visible') { flush(); refresh(); autoUpdateCheck(true); } };
+document.addEventListener('visibilitychange', wake);
+window.addEventListener('pageshow', wake);
+window.addEventListener('focus', wake);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 </script>
 </body>
 </html>
