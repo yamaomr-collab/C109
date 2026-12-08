@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e2330">
+<title>C109 買い物管理（試作）</title>
+<style>
+  :root {
+    --bg: #12151c; --panel: #1e2330; --panel2: #262c3b; --line: #353c4f;
+    --text: #eef1f7; --sub: #9aa3b8; --accent: #5b8cff;
+    --ok: #2fb380; --ng: #e5484d; --warn: #f0a020; --shutter: #f5c518;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 15px; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line);
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
+  .top { display: flex; align-items: center; gap: 8px; }
+  .me { font-weight: 700; }
+  .sync { margin-left: auto; font-size: 12px; color: var(--sub); }
+  .sync.pending { color: var(--warn); } .sync.off { color: var(--ng); }
+  .row { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; }
+  .chip { padding: 6px 12px; border-radius: 999px; background: var(--panel2); white-space: nowrap; font-size: 14px; }
+  .chip.on { background: var(--accent); color: #fff; }
+  main { padding: 10px 10px 120px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; position: relative; }
+  .card.shutter { border-left: 5px solid var(--shutter); }
+  .card.done { opacity: .55; }
+  .card.sel { outline: 2px solid var(--accent); }
+  .meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--sub); }
+  .tag { padding: 1px 6px; border-radius: 4px; background: var(--panel2); }
+  .tag.sh { background: var(--shutter); color: #000; font-weight: 700; }
+  .circle { font-weight: 700; margin-top: 4px; }
+  .item { color: var(--sub); font-size: 14px; }
+  .bottom { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; }
+  .price.tbd { color: var(--warn); font-weight: 700; }
+  .st { margin-left: auto; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 700; background: var(--panel2); }
+  .st.購入済 { background: var(--ok); color: #fff; } .st.完売 { background: var(--ng); color: #fff; }
+  .st.一部 { background: var(--warn); color: #000; } .st.並び中 { background: var(--accent); color: #fff; }
+  .who { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  .who b { color: var(--text); }
+  .pend { position: absolute; top: 8px; right: 10px; font-size: 11px; color: var(--warn); }
+  .empty { text-align: center; color: var(--sub); padding: 40px 0; }
+  .log { font-size: 14px; border-bottom: 1px solid var(--line); padding: 8px 2px; }
+  .log time { color: var(--sub); font-size: 12px; margin-right: 6px; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); display: flex; gap: 8px; z-index: 6; }
+  .btn { flex: 1; padding: 12px; border-radius: 10px; background: var(--panel2); font-weight: 700; text-align: center; }
+  .btn.pri { background: var(--accent); color: #fff; } .btn.ok { background: var(--ok); color: #fff; }
+  .btn.ng { background: var(--ng); color: #fff; } .btn.warn { background: var(--warn); color: #000; }
+  .mask { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 10; display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--panel); border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
+    max-height: 88vh; overflow-y: auto; }
+  .sheet h3 { margin: 0 0 2px; font-size: 17px; }
+  .sheet .item { margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .field { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .field label { width: 72px; color: var(--sub); font-size: 13px; }
+  .field input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
+  .req { font-size: 13px; color: var(--sub); margin-top: 6px; }
+  .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #000c; color: #fff;
+    padding: 10px 14px; border-radius: 10px; z-index: 20; font-size: 14px; max-width: 90vw; }
+  .login { text-align: center; padding: 80px 20px; }
+  .login h1 { font-size: 20px; }
+  .discord { background: #5865f2; color: #fff; padding: 14px 24px; border-radius: 10px; font-weight: 700; font-size: 16px; }
+  .note { color: var(--sub); font-size: 13px; margin-top: 16px; line-height: 1.6; word-break: break-all; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ===== 設定（デプロイ時に書き換える） ===== */
+const CONFIG = {
+  GAS_URL: 'https://script.google.com/macros/s/XXXXXXXX/exec',
+  DISCORD_CLIENT_ID: '000000000000000000',
+  POLL_MS: 30000,   // 他の人の更新を取りに行く間隔
+  FLUSH_MS: 4000,   // 未送信の操作を送る間隔
+};
+const REDIRECT_URI = location.origin + location.pathname;
+
+/* ===== 保存場所 ===== */
+const K = { token: 'cm_token', exp: 'cm_exp', queue: 'cm_queue', day: 'cm_day', view: 'cm_view', state: 'cm_state_' };
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+
+/* ===== 状態 ===== */
+let token = null;
+let S = null;                      // サーバーから来た状態 {day, days, members, items, log, me}
+let queue = ls.get(K.queue, []);   // 未送信の操作
+let view = ls.get(K.view, 'mine'); // mine | all | log
+let onlyOpen = true;
+let selectMode = false, selected = new Set();
+let lastSync = null, syncErr = false, flushing = false, notRegistered = null;
+
+/* ===== ログイン ===== */
+function readTokenFromHash() {
+  if (!location.hash.includes('access_token')) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  const t = p.get('access_token'), exp = Number(p.get('expires_in') || 604800);
+  if (t) { ls.set(K.token, t); ls.set(K.exp, Date.now() + exp * 1000 - 60000); }
+  history.replaceState(null, '', location.pathname + location.search);
+}
+function loadToken() {
+  const t = ls.get(K.token, null), exp = ls.get(K.exp, 0);
+  return t && Date.now() < exp ? t : null;
+}
+function login() {
+  const u = new URL('https://discord.com/oauth2/authorize');
+  u.searchParams.set('client_id', CONFIG.DISCORD_CLIENT_ID);
+  u.searchParams.set('response_type', 'token');
+  u.searchParams.set('redirect_uri', REDIRECT_URI);
+  u.searchParams.set('scope', 'identify');
+  location.href = u.toString();
+}
+function logout() { ls.del(K.token); ls.del(K.exp); token = null; render(); }
+
+/* ===== 通信 ===== */
+async function api(body) {
+  const res = await fetch(CONFIG.GAS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ token }, body)),
+  });
+  const j = await res.json();
+  if (!j.ok) {
+    if (j.error === 'auth_failed' || j.error === 'no_token') { logout(); }
+    if (j.error === 'not_registered') { notRegistered = j; render(); }
+    const e = new Error(j.error); e.server = true; throw e;
+  }
+  notRegistered = null;
+  return j;
+}
+
+async function refresh() {
+  if (!token) return;
+  try {
+    const day = (S && S.day) || ls.get(K.day, null);
+    const j = await api({ action: 'state', day });
+    S = j; ls.set(K.state + j.day, j); ls.set(K.day, j.day);
+    lastSync = new Date(); syncErr = false;
+  } catch (e) {
+    if (!e.server) syncErr = true;
+  }
+  render();
+}
+
+async function flush() {
+  if (flushing || !queue.length || !token || !navigator.onLine) return;
+  flushing = true;
+  const batch = queue.slice(0, 20);
+  try {
+    const j = await api({ action: 'ops', ops: batch });
+    const done = new Set();
+    j.results.forEach(r => {
+      done.add(r.id);
+      if (!r.ok) toast('反映できませんでした：' + r.error);
+    });
+    queue = queue.filter(o => !done.has(o.id));
+    ls.set(K.queue, queue);
+    syncErr = false;
+    flushing = false;
+    await refresh();
+    if (queue.length) flush();
+  } catch (e) {
+    flushing = false;
+    if (!e.server) syncErr = true;
+    render();
+  }
+}
+
+/* ===== 操作（押した瞬間に画面へ反映し、送信は裏で） ===== */
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+function enqueue(item, type, extra) {
+  const op = Object.assign({ id: uid(), day: S.day, row: item.row, circle: item.circle, type, at: new Date().toISOString() }, extra || {});
+  queue.push(op); ls.set(K.queue, queue);
+  applyLocal(op);
+  ls.set(K.state + S.day, S);
+  render();
+  flush();
+}
+
+function applyLocal(op) {
+  if (!S || op.day !== S.day) return;
+  const it = S.items.find(i => i.row === op.row);
+  if (!it) return;
+  switch (op.type) {
+    case 'start': it.start = op.at; break;
+    case 'done': it.status = '購入済'; it.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : it.total; it.done = op.at;
+      if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
+    case 'partial': it.status = '一部'; it.qty = Number(op.qty); it.done = op.at;
+      if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
+    case 'soldout': it.status = '完売'; it.qty = 0; it.done = op.at; break;
+    case 'price': it.actualPrice = Number(op.price); break;
+    case 'transfer': it.transfer = op.to === it.buyer ? '' : op.to; break;
+    case 'reset': it.status = '未'; it.qty = null; it.start = ''; it.done = ''; break;
+    case 'memo': it.memo = op.memo; break;
+  }
+  it._pending = true;
+}
+
+// サーバーの状態の上に、まだ送れていない操作を重ねる
+function reapplyQueue() { if (S) queue.forEach(applyLocal); }
+
+/* ===== 表示 ===== */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const yen = n => '¥' + Number(n).toLocaleString('ja-JP');
+const hm = iso => { if (!iso) return ''; const d = new Date(iso); return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }); };
+const owner = it => it.transfer || it.buyer;
+const isClosed = it => ['購入済', '完売', '一部'].includes(it.status);
+const priceOf = it => it.actualPrice != null ? it.actualPrice : it.price;
+
+function render() {
+  const app = document.getElementById('app');
+  if (!token) {
+    app.innerHTML = `<div class="login"><h1>C109 買い物管理（試作）</h1>
+      <button class="discord" onclick="login()">Discordでログイン</button>
+      <p class="note">名前とアイコン以外の情報は取得しません。</p></div>`;
+    return;
+  }
+  if (notRegistered) {
+    app.innerHTML = `<div class="login"><h1>メンバー登録がまだです</h1>
+      <p class="note">${esc(notRegistered.discordName)} さんのDiscord ID：<br><b style="font-size:18px;color:#fff">${esc(notRegistered.discordId)}</b><br>
+      このIDを幹部に伝えて「メンバー」シートに登録してもらってください。</p>
+      <p><button class="chip" onclick="refresh()">登録したので再読み込み</button> <button class="chip" onclick="logout()">ログアウト</button></p></div>`;
+    return;
+  }
+  if (!S) { app.innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+
+  reapplyQueue();
+  const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine ? 'off' : '');
+  const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}` : ''));
+
+  let body = '';
+  if (view === 'log') {
+    body = S.log.length ? S.log.map(l => `<div class="log"><time>${hm(l.at)}</time><b>${esc(l.member)}</b> ${esc(l.text)}<div class="item">${esc(l.label)}</div></div>`).join('')
+      : '<div class="empty">まだ記録がありません</div>';
+  } else {
+    let list = S.items.slice();
+    if (view === 'mine') list = list.filter(it => owner(it) === S.me);
+    if (onlyOpen) list = list.filter(it => !isClosed(it));
+    const shutterFirst = it => (it.type === 'シャッター' ? 0 : 1);
+    list.sort((a, b) => view === 'mine'
+      ? (isClosed(a) - isClosed(b)) || (shutterFirst(a) - shutterFirst(b)) || ((a.order ?? 999) - (b.order ?? 999)) || (a.row - b.row)
+      : a.hall.localeCompare(b.hall, 'ja') || a.place.localeCompare(b.place, 'ja'));
+    body = list.length ? list.map(card).join('') : '<div class="empty">表示するものがありません</div>';
+  }
+
+  app.innerHTML = `
+  <header>
+    <div class="top"><span class="me">${esc(S.me)}</span>
+      <select id="daySel" class="chip" style="border:0">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+      <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span></div>
+    <div class="row">
+      <button class="chip ${view === 'mine' ? 'on' : ''}" onclick="setView('mine')">自分の担当</button>
+      <button class="chip ${view === 'all' ? 'on' : ''}" onclick="setView('all')">全体</button>
+      <button class="chip ${view === 'log' ? 'on' : ''}" onclick="setView('log')">ログ</button>
+      ${view !== 'log' ? `<button class="chip ${onlyOpen ? 'on' : ''}" onclick="onlyOpen=!onlyOpen;render()">未完了のみ</button>` : ''}
+    </div>
+  </header>
+  <main>${body}</main>
+  ${view === 'mine' ? (selectMode
+    ? `<div class="bar"><button class="btn" onclick="selectMode=false;selected.clear();render()">やめる</button>
+       <button class="btn pri" onclick="openTransfer([...selected])">${selected.size}件を振替</button></div>`
+    : `<div class="bar"><button class="btn" onclick="selectMode=true;render()">まとめて振替</button></div>`) : ''}`;
+  document.getElementById('daySel').onchange = e => changeDay(e.target.value);
+}
+
+function card(it) {
+  const p = priceOf(it);
+  const st = it.status === '未' && it.start ? '並び中' : it.status;
+  const sel = selected.has(it.row);
+  return `<div class="card ${it.type === 'シャッター' ? 'shutter' : ''} ${isClosed(it) ? 'done' : ''} ${sel ? 'sel' : ''}" onclick="tapCard(${it.row})">
+    ${it._pending ? '<span class="pend">送信待ち</span>' : ''}
+    <div class="meta">${it.type === 'シャッター' ? '<span class="tag sh">シャッター</span>' : `<span class="tag">${esc(it.type)}</span>`}
+      <span>${esc(it.hall)}</span><span><b style="color:var(--text)">${esc(it.place)}</b></span>${it.order != null ? `<span>順番 ${esc(it.order)}</span>` : ''}</div>
+    <div class="circle">${esc(it.circle)}</div>
+    <div class="item">${esc(it.item)}</div>
+    <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${p == null ? '価格未定' : yen(p)}</span>
+      <span>× ${esc(it.total ?? 0)}</span>
+      <span class="st ${esc(st)}">${esc(st)}${isClosed(it) && it.done ? ' ' + hm(it.done) : ''}</span></div>
+    <div class="who">担当 <b>${esc(it.buyer || '未定')}</b>${it.transfer ? ` → 振替 <b>${esc(it.transfer)}</b>` : ''}${it.memo ? ` ／ ${esc(it.memo)}` : ''}</div>
+  </div>`;
+}
+
+function setView(v) { view = v; ls.set(K.view, v); selectMode = false; selected.clear(); render(); window.scrollTo(0, 0); }
+function changeDay(d) {
+  const cached = ls.get(K.state + d, null);
+  S = cached || Object.assign({}, S, { day: d, items: [] });
+  S.day = d; ls.set(K.day, d); render(); refresh();
+}
+
+function tapCard(row) {
+  if (selectMode) { selected.has(row) ? selected.delete(row) : selected.add(row); render(); return; }
+  openActions(row);
+}
+
+/* ===== 操作シート ===== */
+function closeSheet() { const m = document.querySelector('.mask'); if (m) m.remove(); }
+function showSheet(html) {
+  closeSheet();
+  const m = document.createElement('div');
+  m.className = 'mask';
+  m.innerHTML = `<div class="sheet" onclick="event.stopPropagation()">${html}</div>`;
+  m.onclick = closeSheet;
+  document.body.appendChild(m);
+}
+
+function openActions(row) {
+  const it = S.items.find(i => i.row === row);
+  if (!it) return;
+  const p = priceOf(it);
+  const reqTxt = Object.entries(it.req || {}).map(([m, n]) => `${m}×${n}`).join('、');
+  showSheet(`
+    <h3>${esc(it.circle)}</h3>
+    <div class="item">${esc(it.place)}（${esc(it.hall)}）　${esc(it.item)}</div>
+    <div class="req">希望：${esc(reqTxt || 'なし')}　合計 ${esc(it.total ?? 0)}点　${p == null ? '<b style="color:var(--warn)">価格未定</b>' : yen(p)}</div>
+    <div class="field"><label>購入数</label><input id="fQty" type="number" inputmode="numeric" value="${esc(it.qty ?? it.total ?? '')}"></div>
+    <div class="field"><label>実際の価格</label><input id="fPrice" type="number" inputmode="numeric" placeholder="${p == null ? '未定・入力してください' : '変わったときだけ'}" value="${it.actualPrice ?? ''}"></div>
+    <div class="grid">
+      <button class="btn pri" onclick="act(${row},'start')">並び始め</button>
+      <button class="btn ok" onclick="act(${row},'done')">購入完了</button>
+      <button class="btn warn" onclick="act(${row},'partial')">一部だけ買えた</button>
+      <button class="btn ng" onclick="act(${row},'soldout')">完売</button>
+      <button class="btn" onclick="act(${row},'price')">価格だけ保存</button>
+      <button class="btn" onclick="openTransfer([${row}])">振替</button>
+      <button class="btn" onclick="act(${row},'memo')">メモ</button>
+      <button class="btn" onclick="act(${row},'reset')">未に戻す</button>
+    </div>`);
+}
+
+function act(row, type) {
+  const it = S.items.find(i => i.row === row);
+  const qty = (document.getElementById('fQty') || {}).value;
+  const price = (document.getElementById('fPrice') || {}).value;
+  if (type === 'price') {
+    if (price === '') return toast('価格を入力してください');
+    enqueue(it, 'price', { price: Number(price) });
+  } else if (type === 'done') {
+    if (priceOf(it) == null && price === '') return toast('価格未定です。実際の価格を入れてください');
+    enqueue(it, 'done', { qty: qty === '' ? null : Number(qty), price: price === '' ? null : Number(price) });
+  } else if (type === 'partial') {
+    if (qty === '' || Number(qty) >= (it.total || 0)) return toast('買えた数（合計より少ない数）を入れてください');
+    enqueue(it, 'partial', { qty: Number(qty), price: price === '' ? null : Number(price) });
+  } else if (type === 'soldout') {
+    if (!confirm(`「${it.circle}」を完売にしてDiscordに通知します`)) return;
+    enqueue(it, 'soldout');
+  } else if (type === 'memo') {
+    const m = prompt('メモ', it.memo || '');
+    if (m == null) return;
+    enqueue(it, 'memo', { memo: m });
+  } else {
+    enqueue(it, type);
+  }
+  closeSheet();
+  toast({ start: '並び始めを記録', done: '購入完了', partial: '一部購入（要調整）', soldout: '完売を通知', price: '価格を保存', memo: 'メモを保存', reset: '未に戻しました' }[type]);
+}
+
+function openTransfer(rows) {
+  if (!rows.length) return toast('振り替えるものを選んでください');
+  showSheet(`<h3>${rows.length}件を振替</h3><div class="item">誰に渡す？（相手にDiscordで通知されます）</div>
+    <div class="grid3">${S.members.map(m => `<button class="btn ${m === S.me ? '' : 'pri'}" onclick="doTransfer('${rows.join(',')}','${esc(m)}')">${esc(m)}</button>`).join('')}</div>`);
+}
+function doTransfer(rowsCsv, to) {
+  rowsCsv.split(',').map(Number).forEach(r => { const it = S.items.find(i => i.row === r); if (it) enqueue(it, 'transfer', { to }); });
+  selectMode = false; selected.clear(); closeSheet(); render(); toast(`${to} さんに振り替えました`);
+}
+
+let toastTimer;
+function toast(msg) {
+  if (!msg) return;
+  let t = document.querySelector('.toast');
+  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), 2200);
+}
+
+/* ===== 起動 ===== */
+readTokenFromHash();
+token = loadToken();
+const cachedDay = ls.get(K.day, null);
+if (cachedDay) S = ls.get(K.state + cachedDay, null);  // 圏外でも前回の内容をすぐ表示
+render();
+if (token) { refresh(); flush(); }
+setInterval(flush, CONFIG.FLUSH_MS);
+setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, CONFIG.POLL_MS);
+window.addEventListener('online', () => { flush(); refresh(); });
+window.addEventListener('offline', render);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { flush(); refresh(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
