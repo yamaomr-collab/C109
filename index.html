@@ -52,6 +52,11 @@
   .reqn.multi { color: #ff6fa8; font-weight: 800; }
   .links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .links a { background: #1f5f4a; color: #c9ffe9; text-decoration: none; padding: 8px 12px; border-radius: 8px; font-size: 14px; font-weight: 700; }
+  .phase { display: flex; gap: 4px; margin: 6px 0 2px; }
+  .phase button { flex: 1; padding: 7px 2px; border-radius: 9px; font-size: 13px; background: var(--panel2); color: var(--sub); line-height: 1.15; }
+  .phase button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .phase button small { display: block; font-size: 10px; opacity: .8; font-weight: 400; }
+  .phase button.now:not(.on) { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
   .seg { display: flex; background: var(--panel2); border-radius: 10px; padding: 3px; margin-bottom: 10px; }
   .seg button { flex: 1; padding: 8px; border-radius: 8px; font-size: 14px; background: transparent; color: var(--sub); }
   .seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
@@ -218,7 +223,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v34'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v35'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -503,18 +508,21 @@ function render() {
   const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine || stale ? 'off' : '');
   const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}${stale ? '（古い）' : ''}` : '未同期'));
 
+  syncPhase();
   let body = '';
   if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
   else if (view === 'handover') body = renderHandover();
   else if (view === 'req') body = renderWishes() + renderRequests();
   else if (view === 'oshi') body = renderOshiGallery();
-  else if (view === 'bank') body = renderBank();
+  else if (view === 'bank' || view === 'settle') body = renderBank('after');
+  else if (view === 'money') body = renderBank('morning');
   else if (view === 'desk') body = S.isAdmin ? renderDesk() : '<div class="empty">幹部のみ</div>';
   else if (view === 'log') body = renderLog();
   else if (view === 'people') body = renderPeople();
   else body = renderItems();
 
-  const tabs = [['mine', '自分'], ...(myTeam() ? [['team', `チーム${myTeam()}`]] : []), ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'], ['handover', '受け渡し'], ['bank', '銀行'], ...(S.isAdmin ? [['desk', '受付']] : []), ['log', 'ログ'], ['guide', '案内']];
+  const tabs = phaseTabs(phase);
+  const nowPh = autoPhase();
   app.innerHTML = `
   <header>
     ${loginBanner()}${failedBanner()}${updateBanner()}
@@ -522,6 +530,7 @@ function render() {
       <select id="daySel" class="daysel">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <span class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span>
       <button class="reload" onclick="manualUpdate()" aria-label="更新">⟳ 更新</button></div>
+    <div class="phase">${PHASES.map(p => `<button class="${phase === p.id ? 'on' : ''} ${nowPh === p.id ? 'now' : ''}" onclick="setPhase('${p.id}')">${p.label}<small>${p.sub}</small></button>`).join('')}</div>
     <div class="row">
       ${tabs.map(([v, l]) => `<button class="chip ${view === v ? 'on' : ''}" onclick="setView('${v}')">${esc(l)}</button>`).join('')}
     </div>
@@ -1105,7 +1114,7 @@ async function bankConfirm(need) {
     toast('幹部に通知しました'); render();
   } catch (e) { toast('送れませんでした：' + e.message); }
 }
-function renderBank() {
+function renderBank(part) {
   const c = bankCalc();
   const buf = S.bankBuffer || 20000;
   const mine = (S.bank || {})[S.me];
@@ -1138,7 +1147,8 @@ function renderBank() {
     const cnt = S.members.filter(m => (S.bank || {})[m]).length;
     adminList = `<div class="ho"><div class="hh">幹部用：朝の確認状況<span class="cnt">${cnt}/${S.members.length}人</span></div>${rows}</div>`;
   }
-  return morning + after + renderBankTx(c) + adminList;
+  if (part === 'morning') return morning + adminList;
+  return after + renderBankTx(c);
 }
 
 /* ===== 幹部用：朝の受付（カンパ・通行証）とカンパ財布 ===== */
@@ -1377,12 +1387,63 @@ function renderPeopleList() {
   return `<div class="note" style="margin:0 2px 8px">最後に「購入完了・一部・完売・買わない」を記録した時刻の新しい順</div>` + rows.join('');
 }
 
+/* ===== 段階（前日まで／当日朝／会期中／買い物後）ごとにタブをまとめる ===== */
+const OPEN_HM = [10, 30], AFTER_HM = [16, 0]; // 開場と「買い物後」に切り替える目安の時刻
+const PHASES = [
+  { id: 'pre', label: '前日まで', sub: '準備' },
+  { id: 'morning', label: '当日朝', sub: '集合〜開場' },
+  { id: 'during', label: '会期中', sub: '買い物' },
+  { id: 'after', label: '買い物後', sub: '受け渡し・精算' },
+];
+function phaseTabs(ph) {
+  const req = ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'];
+  const team = myTeam() ? [['team', `チーム${myTeam()}`]] : [];
+  return {
+    pre: [req, ['oshi', '画像'], ['all', '全体'], ['mine', '自分（並び順）'], ['guide', '案内']],
+    morning: [['money', '所持金'], ...(S.isAdmin ? [['desk', '受付']] : []), ['mine', '自分'], ['people', 'イマココ'], ['guide', '案内']],
+    during: [['mine', '自分'], ...team, ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], req, ['log', 'ログ']],
+    after: [['handover', '受け渡し'], ['settle', '精算'], ['mine', '自分'], ['log', 'ログ'], ['guide', '案内']],
+  }[ph];
+}
+// 選んでいる日の日付（「1日目_29日(火)」の29日。年月は欲しい！の締め切り＝前日21時から求める）
+function dayStart(day) {
+  const m = String(day || '').match(/_(\d+)日/);
+  if (!m) return null;
+  const base = S && S.wishDeadline ? new Date(S.wishDeadline) : new Date();
+  const d = new Date(base.getFullYear(), base.getMonth(), Number(m[1]));
+  if (S && S.wishDeadline && d < base - 2 * 86400000) d.setMonth(d.getMonth() + 1); // 月またぎ
+  return d;
+}
+function autoPhase(day) {
+  const d0 = dayStart(day || (S && S.day));
+  if (!d0) return 'during';
+  const now = new Date(), at = (h, m) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), h, m);
+  if (now < d0) return 'pre';
+  if (now < at(...OPEN_HM)) return 'morning';
+  if (now < at(...AFTER_HM)) return 'during';
+  return 'after';
+}
+let phase = null, phaseManual = false;
+function syncPhase() {
+  if (!S) return;
+  if (!phase || !phaseManual) phase = autoPhase();
+  const tabs = phaseTabs(phase).map(t => t[0]);
+  if (view === 'bank') view = phase === 'morning' ? 'money' : 'settle';
+  if (!tabs.includes(view)) { view = tabs[0]; ls.set(K.view, view); }
+}
+function setPhase(p) {
+  if (guideEdit && !confirm('編集中の内容は保存されません。移動しますか？')) return;
+  guideEdit = null; phase = p; phaseManual = p !== autoPhase();
+  const tabs = phaseTabs(p).map(t => t[0]);
+  view = tabs[0]; ls.set(K.view, view); selectMode = false; sortMode = false; selected.clear();
+  render(); window.scrollTo(0, 0);
+}
 function setView(v) { if (guideEdit && !confirm('編集中の内容は保存されません。移動しますか？')) return; guideEdit = null; guideOpen = null; view = v; ls.set(K.view, v); selectMode = false; sortMode = false; selected.clear(); render(); window.scrollTo(0, 0); }
 function changeDay(d) {
   sortMode = false;
   const cached = ls.get(K.state + d, null);
   S = cached || Object.assign({}, S, { day: d, items: [], myOrder: [], latest: [], log: [] });
-  S.day = d; ls.set(K.day, d); render(); refresh();
+  S.day = d; ls.set(K.day, d); phaseManual = false; render(); refresh();
 }
 function tapCard(row) {
   if (sortMode) return;
