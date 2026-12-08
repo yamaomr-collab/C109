@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v25'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v26'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -242,6 +242,7 @@ let queue = ls.get(K.queue, []);
 let view = ls.get(K.view, 'mine'); // mine | team | all | people | handover | log | guide
 let hoMode = 'give'; // give | get | all
 let oshiHall = 'all';
+let oshiScope = ls.get('cm_oshiScope', 'all'); // all | mine（自分の担当） | req（自分の依頼）
 let guideOpen = null; // 開いている案内のタイトル
 let guideEdit = null; // 編集中の案内 {origTitle, title, icon, audience, order, body, baseUpdatedAt, tab}
 let onlyOpen = true;
@@ -823,6 +824,21 @@ function oshiGroups() {
   });
   return Object.values(g).sort((a, b) => (a.hall || '').localeCompare(b.hall || '', 'ja') || a.place.localeCompare(b.place, 'ja'));
 }
+function oshiFilter(all) {
+  return all.filter(g => (oshiHall === 'all' || g.hall === oshiHall)
+    && (oshiScope === 'all'
+      || (oshiScope === 'mine' && g.items.some(it => owner(it) === S.me))
+      || (oshiScope === 'req' && g.items.some(it => (it.req || {})[S.me] > 0))));
+}
+function prefetchShown() {
+  const urls = [...new Set(oshiFilter(oshiGroups()).flatMap(g => g.imgs))];
+  if (!urls.length) return toast('保存する画像がありません');
+  if (!navigator.onLine) return toast('オフラインのため保存できません');
+  toast(`お品書き ${urls.length}枚を保存しています…`);
+  let n = 0;
+  urls.forEach(u => { const i = new Image(); i.onload = i.onerror = () => { if (++n === urls.length) toast(`お品書き ${n}枚を端末に保存しました`); }; i.src = u; });
+}
+function setOshiScope(v) { oshiScope = v; ls.set('cm_oshiScope', v); render(); }
 function renderOshiGallery() {
   const all = oshiGroups();
   const adminBtn = S.isAdmin ? `<div class="grid" style="margin:0 0 10px">
@@ -830,13 +846,16 @@ function renderOshiGallery() {
     <button class="btn" onclick="cleanOshi()">🧹 共通ロゴ画像を掃除</button></div>` : '';
   if (!all.length) return adminBtn + `<div class="empty">この日（${esc(S.day)}）はお品書き画像がまだありません<br><small>サークルの詳細画面の「写真から」「URLから」で追加できます${oshiMissing() ? `<br>リンクがあって画像がないサークル：${oshiMissing()}件` : ''}</small></div>`;
   const halls = [...new Set(all.map(g => g.hall).filter(Boolean))];
-  const list = oshiHall === 'all' ? all : all.filter(g => g.hall === oshiHall);
-  const chips = `<div class="row" style="margin:0 0 10px">${[['all', 'ぜんぶ']].concat(halls.map(h => [h, h])).map(([v, l]) =>
-    `<button class="chip sm ${oshiHall === v ? 'on' : ''}" onclick="oshiHall='${esc(v)}';render()">${esc(l)}</button>`).join('')}<button class="chip sm" style="margin-left:auto" onclick="prefetchOshi(true)">📥 全部を端末に保存</button></div>
+  const list = oshiFilter(all);
+  const scopeChips = `<div class="seg" style="margin-bottom:8px">${[['all', 'ぜんぶ'], ['mine', '自分の担当'], ['req', '自分の依頼']].map(([v, l]) =>
+    `<button class="${oshiScope === v ? 'on' : ''}" onclick="setOshiScope('${v}')">${l}</button>`).join('')}</div>`;
+  const chips = scopeChips + `<div class="row" style="margin:0 0 10px">${[['all', '全ホール']].concat(halls.map(h => [h, h])).map(([v, l]) =>
+    `<button class="chip sm ${oshiHall === v ? 'on' : ''}" onclick="oshiHall='${esc(v)}';render()">${esc(l)}</button>`).join('')}<button class="chip sm" style="margin-left:auto" onclick="prefetchShown()">📥 表示中を端末に保存</button></div>
     <div class="team" style="margin:-4px 2px 6px">${list.length}サークル・30秒ごとに自動で最新になります</div>`;
   const myW = new Set(((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中').map(w => w.row));
   const bmLink = `<div class="team" style="margin:-2px 2px 8px">📥 Webカタログのお品書きは <a href="bookmarklet.html" target="_blank" style="color:#8fb0ff">取り込みボタン</a> でワンクリック追加（PC）</div>`;
   const dl = S.wishDeadline ? `<div class="team" style="margin:-4px 2px 8px;${wishClosed() ? 'color:var(--warn)' : ''}">🙋 欲しい！の受付：${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : '';
+  if (!list.length) return adminBtn + chips + `<div class="empty">${oshiScope === 'mine' ? '自分の担当' : oshiScope === 'req' ? '自分の依頼' : 'この条件'}のサークルには、まだ画像がありません</div>`;
   return adminBtn + chips + dl + bmLink + `<div class="ogrid">${list.map(g => {
     const mine = g.items.some(it => (it.req || {})[S.me] > 0);
     const wish = g.items.some(it => myW.has(it.row));
@@ -868,7 +887,7 @@ function oshiPanel(g) {
 }
 function openOshiView(key) {
   const all = oshiGroups();
-  const list = oshiHall === 'all' ? all : all.filter(g => g.hall === oshiHall);
+  const list = oshiFilter(all);
   const idx = Math.max(0, list.findIndex(x => x.key === key));
   const v = document.createElement('div');
   v.className = 'viewer vswipe';
