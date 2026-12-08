@@ -466,31 +466,39 @@ function getWishes_(ss, day) {
   }));
 }
 
+// 欲しい！：締め切りまでなら、日別シートの自分の希望数をその場で書き換える（承認なし）。0で取り消し
 function addWish_(member, req) {
   const dl = wishDeadline_(req.day);
   if (dl && Date.now() > dl.getTime()) {
     throw new Error(`受付は ${Utilities.formatDate(dl, 'Asia/Tokyo', 'M/d HH:mm')} で締め切りました`);
   }
-  const qty = Math.max(1, Math.min(20, Math.round(Number(req.qty) || 1)));
+  const qty = Math.max(0, Math.min(20, Math.round(Number(req.qty))));
+  if (isNaN(qty)) throw new Error('数が正しくありません');
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  let label, owner;
+  let label, owner, old;
   try {
     const ss = ss_();
     const ctx = dayCtx_(ss, {}, req.day);
     const v = readRow_(ctx, req);
+    const col = ctx.F.m[member];
+    if (col == null) throw new Error(`${member} さんの希望数の列がありません（幹部に addMember を頼んでください）`);
+    old = Number(v[col]) || 0;
+    if (old === qty) return { qty, old, unchanged: true };
+    ctx.sh.getRange(Number(req.row), col + 1).setValue(qty || '');
     label = `${str_(v[ctx.F.place])} ${str_(v[ctx.F.circle])}「${str_(v[ctx.F.item])}」`;
     owner = str_(v[ctx.F.transfer]) || str_(v[ctx.F.buyer]);
     const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    wishSheet_(ss).appendRow([id, req.day, Number(req.row), str_(v[ctx.F.circle]), str_(v[ctx.F.item]), member, qty, String(req.memo || ''), '申請中', '', new Date(), '', '']);
+    const now = new Date();
+    wishSheet_(ss).appendRow([id, req.day, Number(req.row), str_(v[ctx.F.circle]), str_(v[ctx.F.item]), member, qty, String(req.memo || ''), '反映', member, now, now, `${old}→${qty}`]);
   } finally {
     lock.releaseLock();
   }
-  const mm = memberMap_();
-  const text = `🙋 欲しい！リクエスト：${member} さん → ${label} ×${qty}${req.memo ? '\nメモ：' + req.memo : ''}\n（幹部がアプリで承認すると希望数に反映されます）`;
-  const to = Object.keys(mm.admin).concat(owner && owner !== member ? [owner] : []).filter((x, i, a) => x !== member && a.indexOf(x) === i);
-  sendChannel_({ text, mention: to });
-  return { saved: true };
+  const text = qty === 0
+    ? `🙅 ${member} さんが ${label} の依頼を取り消しました（${old} → 0）`
+    : `🙋 ${member} さん：${label} の希望数 ${old} → ${qty}${req.memo ? '\nメモ：' + req.memo : ''}`;
+  sendChannel_({ text, mention: owner && owner !== member ? [owner] : [] });
+  return { qty, old };
 }
 
 // 幹部が承認すると、日別シートの依頼者の希望数に足す

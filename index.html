@@ -77,7 +77,8 @@
   .shut .sh1 { font-size: 15px; } .shut .sh1 b { font-size: 18px; color: #ffe08a; }
   .shut .sh2 { font-size: 13px; color: #e6dcc0; margin-top: 2px; }
   .shut .sh3 { font-size: 14px; font-weight: 700; margin-top: 6px; }
-  .ogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  @media (min-width: 700px) { .ogrid { grid-template-columns: repeat(auto-fill, minmax(130px, 150px)); } }
   .otile { position: relative; padding: 0; border-radius: 12px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); aspect-ratio: 3 / 4; }
   .otile img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .otile .ocap { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; background: linear-gradient(transparent, #000d); text-align: left; font-size: 12px; color: #fff; }
@@ -90,7 +91,12 @@
   .vtrack { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
   .vtrack::-webkit-scrollbar { display: none; }
   .vpanel { flex: 0 0 100%; width: 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; }
-  .vpanel img { width: 100%; display: block; }
+  .vpanel img { width: 100%; max-width: 560px; margin: 0 auto; display: block; }
+  .vpanel .vhead, .vpanel .vitems { max-width: 560px; margin: 0 auto; }
+  @media (min-width: 700px) { .vpanel { background: #0b0d12; } .viewer .vpanel img { max-height: 75vh; width: auto; } }
+  .varrow { display: none; position: fixed; top: 50%; transform: translateY(-50%); z-index: 2; width: 48px; height: 48px; border-radius: 50%; background: #000a; color: #fff; font-size: 28px; line-height: 1; }
+  .varrow.l { left: 16px; } .varrow.r { right: 16px; }
+  @media (hover: hover) and (min-width: 700px) { .varrow { display: block; } }
   .vnav { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 2; background: #000a; color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 999px; pointer-events: none; }
   .viewer .vhead { padding: calc(14px + env(safe-area-inset-top)) 80px 10px 14px; background: var(--panel); }
   .viewer .vitems { background: var(--panel); padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); }
@@ -212,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v22'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v23'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -806,7 +812,7 @@ function toggleHo(row, to, giver) {
 /* ===== お品書き一覧と「欲しい！」 ===== */
 const wishClosed = () => !!(S && S.wishDeadline && Date.now() > new Date(S.wishDeadline).getTime());
 const dlText = () => S && S.wishDeadline ? new Date(S.wishDeadline).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-const pendingWishes = () => ((S && S.wishes) || []).filter(w => w.status === '申請中');
+const pendingWishes = () => []; // 承認制は廃止（締め切りまでは即反映）
 function oshiGroups() {
   const g = {};
   S.items.filter(it => (it.oshi || []).length).forEach(it => {
@@ -834,7 +840,7 @@ function renderOshiGallery() {
     return `<button class="otile" onclick="openOshiView('${esc(g.key)}')">
       <img src="${esc(g.imgs[0])}" loading="lazy" alt="">
       ${g.imgs.length > 1 ? `<span class="ocount">${g.imgs.length}枚</span>` : ''}
-      ${mine ? '<span class="obadge">依頼中</span>' : wish ? '<span class="obadge w">申請中</span>' : ''}
+      ${mine ? '<span class="obadge">依頼中</span>' : ''}
       <div class="ocap"><b>${esc(g.circle)}</b><span>${esc(g.place)}</span></div></button>`;
   }).join('')}</div>`;
 }
@@ -851,9 +857,9 @@ function oshiPanel(g) {
       const p = priceOf(it);
       const reqs = Object.entries(it.req || {}).map(([m, n]) => `${esc(m)}<span class="reqn ${n > 1 ? 'multi' : ''}">×${esc(n)}</span>`).join('、');
       return `<div class="vitem"><div style="flex:1;min-width:0"><b>${esc(it.item)}</b>
-        <div class="team">${p == null ? '価格未定' : yen(p)}・担当 ${esc(owner(it) || '未定')}${pend ? `・<span style="color:var(--warn)">申請中×${pend}</span>` : ''}</div>
+        <div class="team">${p == null ? '価格未定' : yen(p)}・担当 ${esc(owner(it) || '未定')}${have ? `・<span class="pink">自分×${have}</span>` : ''}</div>
         <div class="team">依頼：${reqs || 'なし'}</div></div>
-        ${wishClosed() ? '<span class="team" style="flex:none">受付終了</span>' : `<button class="btn pri" style="flex:none;padding:10px 14px" onclick="openWish(${it.row})">🙋 欲しい！</button>`}</div>`;
+        ${wishClosed() ? '<span class="team" style="flex:none">受付終了</span>' : `<button class="btn ${have ? '' : 'pri'}" style="flex:none;padding:10px 14px" onclick="openWish(${it.row})">${have ? '数を変更' : '🙋 欲しい！'}</button>`}</div>`;
     }).join('')}
     ${S.wishDeadline ? `<div class="team" style="padding-top:8px">「欲しい！」の受付は ${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : ''}</div></section>`;
 }
@@ -865,6 +871,8 @@ function openOshiView(key) {
   v.className = 'viewer vswipe';
   v.innerHTML = `<button class="vclose" onclick="this.parentNode.remove()">✕ 閉じる</button>
     <div class="vnav"><span id="vpos">${idx + 1} / ${list.length}</span></div>
+    <button class="varrow l" onclick="const t=this.parentNode.querySelector('.vtrack');t.scrollBy({left:-t.clientWidth,behavior:'smooth'})" aria-label="前へ">‹</button>
+    <button class="varrow r" onclick="const t=this.parentNode.querySelector('.vtrack');t.scrollBy({left:t.clientWidth,behavior:'smooth'})" aria-label="次へ">›</button>
     <div class="vtrack">${list.map(oshiPanel).join('')}</div>`;
   document.body.appendChild(v);
   const track = v.querySelector('.vtrack');
@@ -891,49 +899,37 @@ async function fetchOshiDay() {
 
 function openWish(row) {
   const it = S.items.find(i => i.row === row);
-  showSheet(`<h3>🙋 欲しい！リクエスト</h3>
+  const have = (it.req || {})[S.me] || 0;
+  showSheet(`<h3>${have ? '希望数を変更' : '🙋 欲しい！'}</h3>
     <div class="item">${esc(it.circle)}「${esc(it.item)}」${priceOf(it) != null ? '　' + yen(priceOf(it)) : ''}</div>
-    <div class="field"><label>数</label>
-      <button class="chip" onclick="const q=document.getElementById('wQty');q.value=Math.max(1,(+q.value||1)-1)">−</button>
-      <input id="wQty" type="number" inputmode="numeric" value="1" style="text-align:center;max-width:80px">
+    <div class="field"><label>欲しい数</label>
+      <button class="chip" onclick="const q=document.getElementById('wQty');q.value=Math.max(0,(+q.value||0)-1)">−</button>
+      <input id="wQty" type="number" inputmode="numeric" value="${have || 1}" style="text-align:center;max-width:80px">
       <button class="chip" onclick="const q=document.getElementById('wQty');q.value=(+q.value||0)+1">＋</button></div>
     <div class="field"><label>メモ</label><input id="wMemo" placeholder="例：新刊セットだけでOK"></div>
-    <div class="team" style="margin-top:8px">幹部が承認すると、あなたの希望数に追加されます。担当と幹部にDiscordで通知されます。</div>
-    <div class="grid"><button class="btn" onclick="closeSheet()">やめる</button><button class="btn pri" onclick="sendWish(${row})">リクエストする</button></div>`);
+    <div class="team" style="margin-top:8px">${dlText() ? dlText() + ' までなら、' : ''}すぐにスプシの希望数に反映されます（0で取り消し）。担当にDiscordで通知されます。${have ? `<br>今の希望数：${have}` : ''}</div>
+    <div class="grid"><button class="btn" onclick="closeSheet()">やめる</button><button class="btn pri" onclick="sendWish(${row})">反映する</button></div>`);
 }
 async function sendWish(row) {
   if (wishClosed()) { closeSheet(); return toast(`受付は ${dlText()} で締め切りました`); }
   const it = S.items.find(i => i.row === row);
-  const qty = Number(document.getElementById('wQty').value) || 1;
+  const v = document.getElementById('wQty').value;
+  const qty = Math.max(0, Number(v) || 0);
   const memo = document.getElementById('wMemo').value.trim();
   if (!navigator.onLine) return toast('オフラインのため送れません');
   try {
-    await api({ action: 'wish', day: S.day, row, circle: it.circle, qty, memo });
-    S.wishes = (S.wishes || []).concat([{ id: 'tmp', row, circle: it.circle, item: it.item, member: S.me, qty, memo, status: '申請中', at: new Date().toISOString() }]);
-    closeSheet(); document.querySelectorAll('.viewer').forEach(v => v.remove());
-    toast('リクエストしました'); render();
-  } catch (e) { toast('送れませんでした：' + e.message); }
+    const j = await api({ action: 'wish', day: S.day, row, circle: it.circle, qty, memo });
+    closeSheet(); document.querySelectorAll('.viewer').forEach(x => x.remove());
+    toast(j.unchanged ? '変更はありません' : qty ? `希望数を ${qty} にしました` : '依頼を取り消しました');
+    await refresh();
+  } catch (e) { toast('反映できませんでした：' + e.message); }
 }
 function renderWishes() {
-  const ws = (S.wishes || []);
-  const mine = ws.filter(w => w.member === S.me);
-  const pend = pendingWishes();
-  let html = '';
-  if (S.isAdmin && pend.length) {
-    html += `<div class="ho"><div class="hh">🔔 承認待ちのリクエスト<span class="cnt">${pend.length}件</span></div>${pend.map(w => `
-      <div class="hi" style="cursor:default"><div style="flex:1;min-width:0"><b>${esc(w.member)}</b> → ${esc(w.circle)}「${esc(w.item)}」<span class="pink">×${esc(w.qty)}</span>
-        ${w.memo ? `<div class="team">メモ：${esc(w.memo)}</div>` : ''}<div class="team">${hm(w.at)}</div></div>
-        <div style="display:flex;flex-direction:column;gap:6px"><button class="chip on" onclick="decideWish('${esc(w.id)}',true)">承認</button>
-        <button class="chip" onclick="decideWish('${esc(w.id)}',false)">見送り</button></div></div>`).join('')}</div>`;
-  }
-  if (mine.length) {
-    const col = { '申請中': 'var(--warn)', '承認': 'var(--ok)', '却下': 'var(--sub)' };
-    html += `<div class="ho"><div class="hh">🙋 自分のリクエスト<span class="cnt">${mine.length}件</span></div>${mine.map(w => `
-      <div class="hi" style="cursor:default"><div style="flex:1;min-width:0">${esc(w.circle)}「${esc(w.item)}」×${esc(w.qty)}
-        ${w.reason ? `<div class="team">理由：${esc(w.reason)}</div>` : ''}</div>
-        <span style="color:${col[w.status] || 'var(--sub)'};font-weight:700">${w.status === '却下' ? '見送り' : esc(w.status)}</span></div>`).join('')}</div>`;
-  }
-  return html;
+  const mine = (S.wishes || []).filter(w => w.member === S.me && w.status === '反映');
+  if (!mine.length) return '';
+  return `<div class="ho"><div class="hh">🙋 欲しい！で変えた希望数<span class="cnt">${mine.length}件</span></div>${mine.slice().reverse().map(w => `
+    <div class="hi" style="cursor:default"><div style="flex:1;min-width:0">${esc(w.circle)}「${esc(w.item)}」${w.memo ? `<div class="team">メモ：${esc(w.memo)}</div>` : ''}</div>
+      <span class="team" style="white-space:nowrap">${esc(w.reason || '')}　${hm(w.at)}</span></div>`).join('')}</div>`;
 }
 async function decideWish(id, approve) {
   let reason = '';
