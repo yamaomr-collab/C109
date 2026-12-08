@@ -74,6 +74,8 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, applyOps_(user.member, req.ops || [])));
       case 'upload':
         return json_(Object.assign({ ok: true, me: user.member }, uploadOshi_(user.member, req)));
+      case 'fetchOshiDay':
+        return json_(Object.assign({ ok: true, me: user.member }, fetchOshiDay_(user.member, req)));
       case 'fetchOshi':
         return json_(Object.assign({ ok: true, me: user.member }, fetchOshiAction_(user.member, req)));
       case 'wish':
@@ -903,6 +905,28 @@ function autoFetchOshi() {
     }
   }
   Logger.log(`お品書きの自動取得が終わりました（${done}行を処理）`);
+}
+
+// 幹部がアプリから：指定日の「リンクはあるのにお品書きが空」の行をまとめて取り込む（約4分で打ち切り）
+function fetchOshiDay_(member, req) {
+  if (!memberMap_().admin[member]) throw new Error('一括取り込みは幹部のみできます');
+  const start = Date.now();
+  const ss = ss_();
+  const ctx = dayCtx_(ss, {}, req.day);
+  const values = ctx.sh.getDataRange().getValues();
+  const links = readLinks_(ctx.sh, ctx.F, values.length, req.day);
+  let tried = 0, added = 0, rest = 0;
+  for (let r = 1; r < values.length; r++) {
+    const row = r + 1;
+    if (!links[row] || str_(values[r][ctx.F.oshi])) continue;
+    if (Date.now() - start > 4 * 60 * 1000) { rest++; continue; }
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { const res = fetchOshiForRow_(ss, ctx, row, member); tried++; if (res.added) added++; }
+    catch (e) { tried++; }
+    finally { lock.releaseLock(); }
+  }
+  return { tried, added, rest };
 }
 
 // 1時間ごとに autoFetchOshi を動かす（1回だけ実行）

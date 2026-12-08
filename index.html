@@ -80,6 +80,12 @@
   .otile .ocount { position: absolute; top: 6px; left: 6px; background: #000a; color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 6px; }
   .otile .obadge { position: absolute; top: 6px; right: 6px; background: #ff6fa8; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
   .otile .obadge.w { background: var(--warn); color: #000; }
+  .viewer.vswipe { overflow: hidden; display: flex; flex-direction: column; }
+  .vtrack { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .vtrack::-webkit-scrollbar { display: none; }
+  .vpanel { flex: 0 0 100%; width: 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; }
+  .vpanel img { width: 100%; display: block; }
+  .vnav { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 2; background: #000a; color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 999px; pointer-events: none; }
   .viewer .vhead { padding: calc(14px + env(safe-area-inset-top)) 80px 10px 14px; background: var(--panel); }
   .viewer .vitems { background: var(--panel); padding: 8px 12px calc(16px + env(safe-area-inset-bottom)); }
   .viewer .vitem { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
@@ -200,7 +206,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v20'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v21'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -754,7 +760,8 @@ function oshiGroups() {
 }
 function renderOshiGallery() {
   const all = oshiGroups();
-  if (!all.length) return '<div class="empty">お品書きがまだありません<br><small>サークルの詳細画面から追加できます</small></div>';
+  const adminBtn = S.isAdmin && oshiMissing() ? `<button class="btn" style="width:100%;margin-bottom:10px" onclick="fetchOshiDay()">🔗 リンクから画像を一括取り込み（${oshiMissing()}件）</button>` : '';
+  if (!all.length) return adminBtn + `<div class="empty">この日（${esc(S.day)}）はお品書き画像がまだありません<br><small>サークルの詳細画面の「写真から」「URLから」で追加できます${oshiMissing() ? `<br>リンクがあって画像がないサークル：${oshiMissing()}件` : ''}</small></div>`;
   const halls = [...new Set(all.map(g => g.hall).filter(Boolean))];
   const list = oshiHall === 'all' ? all : all.filter(g => g.hall === oshiHall);
   const chips = `<div class="row" style="margin:0 0 10px">${[['all', 'ぜんぶ']].concat(halls.map(h => [h, h])).map(([v, l]) =>
@@ -762,7 +769,7 @@ function renderOshiGallery() {
     <div class="team" style="margin:-4px 2px 6px">${list.length}サークル・30秒ごとに自動で最新になります</div>`;
   const myW = new Set(((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中').map(w => w.row));
   const dl = S.wishDeadline ? `<div class="team" style="margin:-4px 2px 8px;${wishClosed() ? 'color:var(--warn)' : ''}">🙋 欲しい！の受付：${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : '';
-  return chips + dl + `<div class="ogrid">${list.map(g => {
+  return adminBtn + chips + dl + `<div class="ogrid">${list.map(g => {
     const mine = g.items.some(it => (it.req || {})[S.me] > 0);
     const wish = g.items.some(it => myW.has(it.row));
     return `<button class="otile" onclick="openOshiView('${esc(g.key)}')">
@@ -772,27 +779,57 @@ function renderOshiGallery() {
       <div class="ocap"><b>${esc(g.circle)}</b><span>${esc(g.place)}</span></div></button>`;
   }).join('')}</div>`;
 }
-function openOshiView(key) {
-  const g = oshiGroups().find(x => x.key === key);
-  if (!g) return;
-  const v = document.createElement('div');
-  v.className = 'viewer';
+// 画像の全画面表示：左右にスワイプで前後のサークルへ（今の絞り込み順）
+function oshiPanel(g) {
   const myW = ((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中');
-  v.innerHTML = `<button class="vclose" onclick="this.parentNode.remove()">✕ 閉じる</button>
+  return `<section class="vpanel" data-key="${esc(g.key)}">
     <div class="vhead"><div class="meta">${typeTag(g.type)}<span>${esc(g.hall)}</span><b style="color:#fff">${esc(g.place)}</b></div>
       <div class="circle" style="font-size:18px">${esc(g.circle)}</div></div>
-    ${g.imgs.map(u => `<img src="${esc(u)}">`).join('')}
+    ${g.imgs.map(u => `<img src="${esc(u)}" loading="lazy">`).join('')}
     <div class="vitems">${g.items.map(it => {
       const have = (it.req || {})[S.me] || 0;
       const pend = myW.filter(w => w.row === it.row).reduce((a, w) => a + w.qty, 0);
       const p = priceOf(it);
+      const reqs = Object.entries(it.req || {}).map(([m, n]) => `${esc(m)}<span class="reqn ${n > 1 ? 'multi' : ''}">×${esc(n)}</span>`).join('、');
       return `<div class="vitem"><div style="flex:1;min-width:0"><b>${esc(it.item)}</b>
-        <div class="team">${p == null ? '価格未定' : yen(p)}・担当 ${esc(owner(it) || '未定')}${have ? `・<span class="pink">依頼中×${have}</span>` : ''}${pend ? `・<span style="color:var(--warn)">申請中×${pend}</span>` : ''}</div></div>
+        <div class="team">${p == null ? '価格未定' : yen(p)}・担当 ${esc(owner(it) || '未定')}${pend ? `・<span style="color:var(--warn)">申請中×${pend}</span>` : ''}</div>
+        <div class="team">依頼：${reqs || 'なし'}</div></div>
         ${wishClosed() ? '<span class="team" style="flex:none">受付終了</span>' : `<button class="btn pri" style="flex:none;padding:10px 14px" onclick="openWish(${it.row})">🙋 欲しい！</button>`}</div>`;
     }).join('')}
-    ${S.wishDeadline ? `<div class="team" style="padding-top:8px">「欲しい！」の受付は ${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : ''}</div>`;
-  document.body.appendChild(v);
+    ${S.wishDeadline ? `<div class="team" style="padding-top:8px">「欲しい！」の受付は ${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : ''}</div></section>`;
 }
+function openOshiView(key) {
+  const all = oshiGroups();
+  const list = oshiHall === 'all' ? all : all.filter(g => g.hall === oshiHall);
+  const idx = Math.max(0, list.findIndex(x => x.key === key));
+  const v = document.createElement('div');
+  v.className = 'viewer vswipe';
+  v.innerHTML = `<button class="vclose" onclick="this.parentNode.remove()">✕ 閉じる</button>
+    <div class="vnav"><span id="vpos">${idx + 1} / ${list.length}</span></div>
+    <div class="vtrack">${list.map(oshiPanel).join('')}</div>`;
+  document.body.appendChild(v);
+  const track = v.querySelector('.vtrack');
+  track.scrollLeft = idx * track.clientWidth;
+  track.addEventListener('scroll', () => {
+    const i = Math.round(track.scrollLeft / track.clientWidth);
+    const pos = v.querySelector('#vpos'); if (pos) pos.textContent = `${i + 1} / ${list.length}`;
+  }, { passive: true });
+}
+// 幹部：その日の「リンクはあるのに画像がない」サークルをまとめて取り込む
+function oshiMissing() { return S.items.filter(it => (it.links || []).length && !(it.oshi || []).length).length; }
+async function fetchOshiDay() {
+  const n = oshiMissing();
+  if (!n) return toast('取り込めるリンクがありません');
+  if (!navigator.onLine) return toast('オフラインです');
+  if (!confirm(`リンクはあるのに画像がない ${n}件から、画像を取り込みます（数分かかることがあります）`)) return;
+  toast('取り込み中です。この画面のまま待ってください…');
+  try {
+    const j = await api({ action: 'fetchOshiDay', day: S.day });
+    toast(`${j.added}件取り込みました（試した ${j.tried}件${j.rest ? `・残り ${j.rest}件はもう一度押してください` : ''}）`);
+    await refresh();
+  } catch (e) { toast('できませんでした：' + e.message); }
+}
+
 function openWish(row) {
   const it = S.items.find(i => i.row === row);
   showSheet(`<h3>🙋 欲しい！リクエスト</h3>
