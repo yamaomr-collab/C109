@@ -206,7 +206,7 @@
   .hide { display: none !important; }
   .act .qp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 8px; }
   .act .qp label { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub); white-space: nowrap; }
-  .act .qp input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
+  .act .qp input, .act .qp select { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
   .act .abtn { gap: 6px; margin-top: 8px; }
   .act .abtn .btn { padding: 10px 4px; font-size: 14px; }
   .note { color: var(--sub); font-size: 13px; margin-top: 16px; line-height: 1.6; word-break: break-all; }
@@ -218,7 +218,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v32'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v34'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -1069,8 +1069,8 @@ function renderRequests() {
 }
 
 /* ===== 銀行 ===== */
-function bankCalc() {
-  const me = S.me;
+function bankCalc(who) {
+  const me = who || S.me;
   // 朝：自分の担当分を買うのに必要な金額（完売・買わないは除く）
   let need = 0, tbd = 0;
   S.items.filter(it => owner(it) === me && !['完売', '買わない'].includes(it.status)).forEach(it => {
@@ -1092,7 +1092,7 @@ function bankCalc() {
       if (m === me) owe += p * n;                // 他の人が自分の分を買ってくれた
     });
   });
-  const openReq = myRequests().filter(it => !isClosed(it)).length;
+  const openReq = S.items.filter(it => (it.req || {})[me] > 0 && !isClosed(it)).length;
   const openMine = S.items.filter(it => owner(it) === me && !isClosed(it)).length;
   return { need, tbd, advanced, owe, net: owe - advanced, pend, nop, openReq, openMine };
 }
@@ -1138,7 +1138,7 @@ function renderBank() {
     const cnt = S.members.filter(m => (S.bank || {})[m]).length;
     adminList = `<div class="ho"><div class="hh">幹部用：朝の確認状況<span class="cnt">${cnt}/${S.members.length}人</span></div>${rows}</div>`;
   }
-  return morning + after + adminList;
+  return morning + after + renderBankTx(c) + adminList;
 }
 
 /* ===== 幹部用：朝の受付（カンパ・通行証）とカンパ財布 ===== */
@@ -1263,6 +1263,94 @@ function walletSave(kind) {
   const op = { id: uid(), day: S.day, type: 'wallet', kind, amount: Math.round(Number(a)), memo: m, at: new Date().toISOString() };
   queue.push(op); ls.set(K.queue, queue); applyLocal(op); ls.set(K.state + S.day, S); render(); flush();
   toast('記録しました');
+}
+
+/* ===== 銀行との授受（支払った・受け取ったの記録と確認） ===== */
+const txSum = name => (S.bankTx || []).filter(t => t.name === name && t.state !== '取消')
+  .reduce((a, t) => { const v = t.dir === 'pay' ? t.amount : -t.amount; a.all += v; if (t.state === '確認済み') a.ok += v; return a; }, { all: 0, ok: 0 });
+function txLine(t) {
+  const mine = t.name === S.me;
+  const needMe = t.state === '確認待ち' && (t.by === t.name ? (S.isAdmin && !mine) : mine);
+  const st = t.state === '確認済み' ? `<span class="ok-t">✓ 確認済み ${esc(t.confBy)} ${hm(t.confAt)}</span>` : t.state === '取消' ? '<span class="team">取消</span>' : `<span style="color:var(--warn)">確認待ち（${t.by === t.name ? '銀行' : esc(t.name) + 'さん'}）</span>`;
+  return `<div class="hi" style="cursor:default;align-items:flex-start;${t.state === '取消' ? 'opacity:.5' : ''}">
+    <div style="flex:1;min-width:0"><div><b>${esc(t.name)}</b> ${t.dir === 'pay' ? '→ 銀行に支払い' : '← 銀行から受け取り'} <b>${yen(t.amount)}</b></div>
+      <div class="team">${hm(t.at)} ${esc(t.method)}・記録 ${esc(t.by)}${t.memo ? '・' + esc(t.memo) : ''}</div>
+      <div class="team">${st}</div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        ${t.hasImg ? `<button class="chip" onclick="txImg('${esc(t.id)}')">🧾 証拠を見る</button>` : ''}
+        ${needMe ? `<button class="chip" style="background:var(--ok);color:#fff" onclick="txConfirm('${esc(t.id)}')">✅ 確認OK</button>` : ''}
+        ${t.state !== '取消' && ((t.by === S.me && t.state === '確認待ち') || S.isAdmin) ? `<button class="chip" onclick="txCancel('${esc(t.id)}')">取消</button>` : ''}
+      </div></div></div>`;
+}
+function renderBankTx(c) {
+  const s = txSum(S.me);
+  const remain = c.net - s.all; // プラス＝まだ払う、マイナス＝まだ受け取る
+  const mine = (S.bankTx || []).filter(t => t.name === S.me);
+  let html = `<div class="ho"><div class="hh">🤝 銀行との授受${mine.length ? `<span class="cnt ${remain === 0 && s.all === s.ok ? 'all' : ''}">${remain === 0 ? (s.all === s.ok ? '✓ 精算済み' : '確認待ち') : '残りあり'}</span>` : ''}</div>
+    <div style="padding:12px">
+      <div class="bankrow"><span>記録済み（${s.all >= 0 ? '払った' : '受け取った'}）</span><b>${yen(Math.abs(s.all))}</b></div>
+      <div class="bankrow total ${remain > 0 ? 'pay' : remain < 0 ? 'get' : ''}"><span>${remain === 0 ? '残り' : remain > 0 ? 'あと銀行に払う' : 'あと銀行から受け取る'}</span><b>${yen(Math.abs(remain))}</b></div>
+      <div class="grid3" style="grid-template-columns:1fr 1fr;margin-top:10px">
+        <button class="btn ${remain > 0 ? 'pri' : ''}" onclick="openTx('pay',${Math.max(0, remain)})">💴 銀行に払った</button>
+        <button class="btn ${remain < 0 ? 'pri' : ''}" onclick="openTx('receive',${Math.max(0, -remain)})">💰 銀行から受け取った</button></div>
+      <div class="team" style="margin-top:6px">記録すると銀行（幹部）に通知が行き、確認されると「✓ 確認済み」になります。振込やPayPayの画面を証拠として付けられます</div>
+    </div>${mine.map(txLine).join('')}</div>`;
+  if (S.isAdmin) {
+    const all = (S.bankTx || []).filter(t => t.name !== S.me);
+    const wait = all.filter(t => t.state === '確認待ち' && t.by === t.name);
+    const rows = S.members.map(m => {
+      const n = bankCalc(m).net, t = txSum(m), r = n - t.all;
+      return `<div class="hi" style="cursor:default"><b style="min-width:84px">${esc(m)}</b>
+        <span class="item">${n === 0 ? '精算なし' : (n > 0 ? '払う ' : '受取 ') + yen(Math.abs(n))}</span>
+        <span class="n ${r === 0 && t.all === t.ok ? 'ok-t' : ''}" onclick="openTx(${r < 0 ? "'receive'" : "'pay'"},${Math.abs(r)},'${esc(m)}')">${r === 0 ? (t.all === t.ok ? '✓' : '確認待ち') : '残 ' + yen(Math.abs(r)) + ' ›'}</span></div>`;
+    }).join('');
+    html += `<div class="ho"><div class="hh">幹部用：銀行の授受${wait.length ? `<span class="cnt" style="color:var(--warn)">確認待ち ${wait.length}件</span>` : ''}</div>
+      ${rows}
+      ${all.length ? '<div class="grouphead" style="margin:8px 12px 0">記録</div>' + all.map(txLine).join('') : ''}
+      <div class="team" style="padding:8px 12px">名前の右を押すと、その人の分を銀行側から記録できます（本人の確認待ちになります）</div></div>`;
+  }
+  return html;
+}
+let txFile = null;
+function openTx(dir, amount, who) {
+  txFile = null;
+  const name = who || S.me;
+  showSheet(`<div class="act"><h3>${esc(name)}${dir === 'pay' ? ' → 銀行に払った' : ' ← 銀行から受け取った'}</h3>
+    <div class="qp"><label>金額<input id="tA" type="number" inputmode="numeric" value="${amount || ''}"></label>
+      <label>方法<select id="tM"><option>現金</option><option>PayPay</option><option>銀行振込</option><option>その他</option></select></label></div>
+    <div class="field"><input id="tN" placeholder="メモ（任意）"></div>
+    <div class="field"><button class="chip" onclick="document.getElementById('txFileIn').click()">🧾 証拠の画像を付ける（任意）</button><span id="tF" class="team" style="margin-left:8px"></span></div>
+    <input id="txFileIn" type="file" accept="image/*" style="display:none" onchange="txPick(this)">
+    <button class="btn pri" style="width:100%" id="tSave" onclick="saveTx('${dir}','${esc(name)}')">記録して確認をお願いする</button></div>`);
+}
+async function txPick(el) {
+  const f = el.files && el.files[0]; if (!f) return;
+  try { txFile = await shrink(f, 1600, 0.8); document.getElementById('tF').textContent = '✓ 画像を付けました'; }
+  catch (e) { toast(e.message); }
+}
+async function saveTx(dir, name) {
+  const amount = Number(document.getElementById('tA').value);
+  if (!(amount > 0)) return toast('金額を入れてください');
+  if (!navigator.onLine) return toast('オフラインです。電波のあるところで記録してください');
+  const btn = document.getElementById('tSave'); btn.disabled = true; btn.textContent = '送信中…';
+  try {
+    await api({ action: 'bankTx', day: S.day, name, dir, amount, method: document.getElementById('tM').value,
+      memo: document.getElementById('tN').value.trim(), dataUrl: txFile || '', cid: 't' + uid() });
+    closeSheet(); toast('記録しました。相手の確認待ちです'); refresh();
+  } catch (e) { btn.disabled = false; btn.textContent = '記録して確認をお願いする'; toast('記録できませんでした：' + e.message); }
+}
+async function txConfirm(id) {
+  const t = (S.bankTx || []).find(x => x.id === id); if (!t) return;
+  if (!confirm(`${t.name} さん ${t.dir === 'pay' ? '→ 銀行' : '← 銀行'} ${yen(t.amount)}（${t.method}）を確認しましたか？`)) return;
+  try { await api({ action: 'bankTxConfirm', id }); toast('確認しました'); refresh(); } catch (e) { toast('できませんでした：' + e.message); }
+}
+async function txCancel(id) {
+  if (!confirm('この記録を取り消しますか？（記録は「取消」として残ります）')) return;
+  try { await api({ action: 'bankTxConfirm', id, cancel: true }); toast('取り消しました'); refresh(); } catch (e) { toast('できませんでした：' + e.message); }
+}
+async function txImg(id) {
+  toast('読み込み中…');
+  try { const j = await api({ action: 'bankImg', id }); viewImg(j.dataUrl); } catch (e) { toast('表示できませんでした：' + e.message); }
 }
 
 function renderLog() {
