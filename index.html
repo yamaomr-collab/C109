@@ -176,7 +176,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.2'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v12'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v13'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -479,7 +479,7 @@ function card(it) {
     <div class="wrap">${handle}<div class="body">
     <div class="meta">${typeTag(it.type)}
       <span>${esc(it.hall)}</span><span><b style="color:var(--text)">${esc(it.place)}</b></span>
-      ${it.oshi && it.oshi.length ? '<span class="tag oshi">お品書き</span>' : ''}${it.links && it.links.length ? '<span class="tag link">🔗リンク</span>' : ''}${(it.crowd || []).length ? '<span class="tag crowd">⚠️混雑</span>' : ''}</div>
+      ${it.oshi && it.oshi.length ? '<span class="tag oshi">お品書き</span>' : ''}${it.links && it.links.length ? '<span class="tag link">🔗リンク</span>' : ''}</div>
     <div class="circle">${esc(it.circle)}</div>
     <div class="item">${esc(it.item)}</div>
     <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${p == null ? '価格未定' : yen(p)}</span>
@@ -715,6 +715,8 @@ function toggleHo(row, to, giver) {
 }
 
 /* ===== お品書き一覧と「欲しい！」 ===== */
+const wishClosed = () => !!(S && S.wishDeadline && Date.now() > new Date(S.wishDeadline).getTime());
+const dlText = () => S && S.wishDeadline ? new Date(S.wishDeadline).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const pendingWishes = () => ((S && S.wishes) || []).filter(w => w.status === '申請中');
 function oshiGroups() {
   const g = {};
@@ -734,7 +736,8 @@ function renderOshiGallery() {
   const chips = `<div class="row" style="margin:0 0 10px">${[['all', 'ぜんぶ']].concat(halls.map(h => [h, h])).map(([v, l]) =>
     `<button class="chip sm ${oshiHall === v ? 'on' : ''}" onclick="oshiHall='${esc(v)}';render()">${esc(l)}</button>`).join('')}<span class="team" style="margin-left:auto;align-self:center">${list.length}サークル</span></div>`;
   const myW = new Set(((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中').map(w => w.row));
-  return chips + `<div class="ogrid">${list.map(g => {
+  const dl = S.wishDeadline ? `<div class="team" style="margin:-4px 2px 8px;${wishClosed() ? 'color:var(--warn)' : ''}">🙋 欲しい！の受付：${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : '';
+  return chips + dl + `<div class="ogrid">${list.map(g => {
     const mine = g.items.some(it => (it.req || {})[S.me] > 0);
     const wish = g.items.some(it => myW.has(it.row));
     return `<button class="otile" onclick="openOshiView('${esc(g.key)}')">
@@ -760,8 +763,9 @@ function openOshiView(key) {
       const p = priceOf(it);
       return `<div class="vitem"><div style="flex:1;min-width:0"><b>${esc(it.item)}</b>
         <div class="team">${p == null ? '価格未定' : yen(p)}・担当 ${esc(owner(it) || '未定')}${have ? `・<span class="pink">依頼中×${have}</span>` : ''}${pend ? `・<span style="color:var(--warn)">申請中×${pend}</span>` : ''}</div></div>
-        <button class="btn pri" style="flex:none;padding:10px 14px" onclick="openWish(${it.row})">🙋 欲しい！</button></div>`;
-    }).join('')}</div>`;
+        ${wishClosed() ? '<span class="team" style="flex:none">受付終了</span>' : `<button class="btn pri" style="flex:none;padding:10px 14px" onclick="openWish(${it.row})">🙋 欲しい！</button>`}</div>`;
+    }).join('')}
+    ${S.wishDeadline ? `<div class="team" style="padding-top:8px">「欲しい！」の受付は ${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : ''}</div>`;
   document.body.appendChild(v);
 }
 function openWish(row) {
@@ -777,6 +781,7 @@ function openWish(row) {
     <div class="grid"><button class="btn" onclick="closeSheet()">やめる</button><button class="btn pri" onclick="sendWish(${row})">リクエストする</button></div>`);
 }
 async function sendWish(row) {
+  if (wishClosed()) { closeSheet(); return toast(`受付は ${dlText()} で締め切りました`); }
   const it = S.items.find(i => i.row === row);
   const qty = Number(document.getElementById('wQty').value) || 1;
   const memo = document.getElementById('wMemo').value.trim();

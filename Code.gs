@@ -23,6 +23,10 @@ const POST_SHEET = '投稿';
 const HANDOVER_SHEET = '受け渡し';
 const BANK_SHEET = '銀行';
 const WISH_SHEET = 'リクエスト';
+// 「欲しい！」の受付締め切り：各日の前日のこの時刻（日本時間）まで。
+// スクリプトプロパティ WISH_DEADLINE_TIME（例 "21:00"）があればそちらを優先
+const WISH_DEADLINE_TIME = '21:00';
+const EVENT_YEAR = 2026, EVENT_MONTH = 12; // 日別シート名の「29日」などを日付にするための年月
 const BANK_BUFFER = 20000; // 朝の確認で、必要額に上乗せして持っておく金額
 const DAY_SHEET_PATTERN = /^\d日目_/;
 // 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
@@ -266,6 +270,7 @@ function getState_(day, me) {
     handover: getHandover_(ss, day),
     bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
     wishes: getWishes_(ss, day),
+    wishDeadline: (wishDeadline_(day) || '') && wishDeadline_(day).toISOString(),
     log: recentLog_(ss, 40),
     latest: latestByMember_(ss, day, mm.team),
     serverTime: new Date().toISOString(), serverVersion: SERVER_VERSION,
@@ -377,6 +382,17 @@ function wishSheet_(ss) {
   return sh;
 }
 
+// 日別シート名（例「1日目_29日(火)」）から、その日の前日の締め切り時刻を返す
+function wishDeadline_(day) {
+  const m = String(day).match(/_(\d{1,2})日/);
+  if (!m) return null;
+  const t = (PROP.getProperty('WISH_DEADLINE_TIME') || WISH_DEADLINE_TIME).match(/^(\d{1,2}):(\d{2})$/) || ['', '21', '00'];
+  const pad = n => String(n).padStart(2, '0');
+  const d = new Date(`${EVENT_YEAR}-${pad(EVENT_MONTH)}-${pad(m[1])}T${pad(t[1])}:${t[2]}:00+09:00`);
+  d.setTime(d.getTime() - 86400000); // 前日
+  return d;
+}
+
 function getWishes_(ss, day) {
   const sh = ss.getSheetByName(WISH_SHEET);
   if (!sh) return [];
@@ -387,6 +403,10 @@ function getWishes_(ss, day) {
 }
 
 function addWish_(member, req) {
+  const dl = wishDeadline_(req.day);
+  if (dl && Date.now() > dl.getTime()) {
+    throw new Error(`受付は ${Utilities.formatDate(dl, 'Asia/Tokyo', 'M/d HH:mm')} で締め切りました`);
+  }
   const qty = Math.max(1, Math.min(20, Math.round(Number(req.qty) || 1)));
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
