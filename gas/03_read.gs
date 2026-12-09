@@ -7,7 +7,13 @@ function ss_() {
 }
 
 function daySheets_(ss) {
-  return ss.getSheets().map(s => s.getName()).filter(n => DAY_SHEET_PATTERN.test(n));
+  // 1〜3日目それぞれ最初の1枚だけ、日の順に
+  const byDay = {};
+  ss.getSheets().map(s => s.getName()).forEach(n => {
+    const m = n.match(DAY_SHEET_PATTERN);
+    if (m && !byDay[m[1]]) byDay[m[1]] = n;
+  });
+  return Object.keys(byDay).sort().slice(0, MAX_DAYS).map(k => byDay[k]);
 }
 
 // 配置の先頭（東・西・南）からホールを推定（ホール列が空のとき）

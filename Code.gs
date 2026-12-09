@@ -44,7 +44,9 @@ const REPORT_SHEET = '戻り報告';  // 買い物完了（戻り予定）・受
 const REPORT_HEADER = ['日', '名前', '種類', '戻り予定', '時刻', '通知先'];
 const PASS_TYPES = ['リストバンド', 'サークル通行証', '企業通行証', 'スタッフ（各自）', '不要']; // 朝の確認で、必要額に上乗せして持っておく金額
 // 日別シート＝「1日目_29日(火)」の形（「1日目_精算」などは日別シートではない）
-const DAY_SHEET_PATTERN = /^\d日目_\d{1,2}日/;
+// 日別シートは「1日目_29日(火)」「2日目_…」「3日目_…」の3枚だけ（4日目以降・「1日目_精算」などは絶対に扱わない）
+const DAY_SHEET_PATTERN = /^([1-3])日目_\d{1,2}日/;
+const MAX_DAYS = 3;
 // 初期メンバー（setupPrototype・メンバーシート新規作成時のみ使用。以降は「メンバー」シートが正）
 const DEFAULT_MEMBERS = ['やま', '銀閣', 'がが', '弟', 'カンタ', 'シキサカス', 'トム', '津野', 'じろ', 'あくあ', 'きつね'];
 const RESULT_COLS = ['状況', '実際の価格', '購入数', '移行先', '並び始め', '完了時刻', '更新者', '更新時刻', 'メモ', 'お品書き', '内訳', 'ID'];
@@ -282,7 +284,13 @@ function ss_() {
 }
 
 function daySheets_(ss) {
-  return ss.getSheets().map(s => s.getName()).filter(n => DAY_SHEET_PATTERN.test(n));
+  // 1〜3日目それぞれ最初の1枚だけ、日の順に
+  const byDay = {};
+  ss.getSheets().map(s => s.getName()).forEach(n => {
+    const m = n.match(DAY_SHEET_PATTERN);
+    if (m && !byDay[m[1]]) byDay[m[1]] = n;
+  });
+  return Object.keys(byDay).sort().slice(0, MAX_DAYS).map(k => byDay[k]);
 }
 
 // 配置の先頭（東・西・南）からホールを推定（ホール列が空のとき）

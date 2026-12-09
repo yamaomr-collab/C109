@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v43'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v44'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -391,7 +391,8 @@ async function api(body) {
 async function refresh() {
   if (!token || sortMode || guideEdit) return; // 並び替え中・編集中は画面を書き換えない
   try {
-    const day = (S && S.day) || ls.get(K.day, null);
+    let day = (S && S.day) || ls.get(K.day, null);
+    if (!isDayName(day)) day = null; // 精算シートなどが選ばれていたら、サーバーに1日目を選ばせる
     // 手元の内容がサーバーから受け取ったままなら、その指紋を送る（変わっていなければ中身は返ってこない）
     const pristine = S && S.day === day && S.hash && !S._dirty && !queue.some(o => o.day === day);
     const j = await api(Object.assign({ action: 'state', day }, pristine ? { since: S.hash } : {}));
@@ -402,6 +403,10 @@ async function refresh() {
       const phaseChanged = !phaseManual && phase && autoPhase() !== phase;
       if (phaseChanged || Date.now() - lastRenderAt > 180000 || !updateSyncBadge()) render();
       return;
+    }
+    cleanDays(j);
+    if (!isDayName(j.day)) { // 古いサーバーが日別シート以外を返したら、1日目を取り直す
+      if (j.days[0]) { S = Object.assign({}, S || j, { day: j.days[0] }); ls.set(K.day, j.days[0]); return refresh(); }
     }
     S = j; ls.set(K.state + j.day, j); ls.set(K.day, j.day);
   } catch (e) {
@@ -1978,10 +1983,21 @@ function setPhase(p) {
   render(); window.scrollTo(0, 0);
 }
 function setView(v) { if (guideEdit && !confirm('編集中の内容は保存されません。移動しますか？')) return; guideEdit = null; guideOpen = null; view = v; ls.set(K.view, v); selectMode = false; sortMode = false; selected.clear(); render(); window.scrollTo(0, 0); }
+// 日の選択に出すのは「1日目_29日(火)」〜「3日目_…」の3枚だけ（サーバーが古くても、精算シートなどは出さない）
+const DAY_NAME = /^([1-3])日目_\d{1,2}日/;
+const isDayName = d => DAY_NAME.test(String(d || ''));
+function cleanDays(st) {
+  if (!st) return st;
+  const seen = {};
+  st.days = (st.days || []).filter(d => { const m = String(d).match(DAY_NAME); if (!m || seen[m[1]]) return false; seen[m[1]] = 1; return true; })
+    .sort().slice(0, 3);
+  return st;
+}
 function changeDay(d) {
+  if (!isDayName(d)) return;
   sortMode = false;
   const cached = ls.get(K.state + d, null);
-  S = cached || Object.assign({}, S, { day: d, items: [], myOrder: [], latest: [], log: [] });
+  S = cleanDays(cached) || Object.assign({}, S, { day: d, items: [], myOrder: [], latest: [], log: [] });
   S.day = d; ls.set(K.day, d); phaseManual = false; render(); refresh();
 }
 function tapCard(row) {
@@ -2348,7 +2364,7 @@ function toast(msg) {
 /* ===== 起動 ===== */
 applyLook();
 const cachedDay = ls.get(K.day, null);
-if (cachedDay) S = ls.get(K.state + cachedDay, null);  // 圏外・ログイン切れでも前回の内容をすぐ表示
+if (cachedDay && isDayName(cachedDay)) S = cleanDays(ls.get(K.state + cachedDay, null));  // 圏外・ログイン切れでも前回の内容をすぐ表示
 /* ===== Webカタログからの取り込み（ブックマークレットから呼ばれる） ===== */
 // カタログのページ（自分のブラウザでログイン済み）でブックマークレットを押す
 // → この画面が「?import=1」で開き、カタログ側から画像を受け取って該当サークルに追加する
