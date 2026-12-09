@@ -10,6 +10,17 @@ function colLetter_(n) {
 
 function str_(v) { return v == null ? '' : String(v).trim(); }
 
+// 「順番」の列：数字ならそのまま。記号（S・A+++・A++・A+・A・B++・B+・B・なし）なら並べる順の数字に
+const ORDER_MARKS = ['S', 'A+++', 'A++', 'A+', 'A', 'B++', 'B+', 'B'];
+function orderRank_(v) {
+  const n = num_(v);
+  if (n != null) return n;
+  const t = String(v == null ? '' : v).normalize('NFKC').replace(/\s/g, '').toUpperCase();
+  if (!t) return null;
+  const i = ORDER_MARKS.indexOf(t);
+  return i >= 0 ? i + 1 : ORDER_MARKS.length + 1;
+}
+
 function num_(v) {
   if (v === '' || v == null) return null;
   const n = Number(v);

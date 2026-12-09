@@ -26,7 +26,7 @@ function getState_(day, me) {
       row: r + 1, key: itemKey_(place, circle, item),
       place, circle, item,
       price: num_(at(v, 'price')), total: num_(at(v, 'total')),
-      buyer: str_(at(v, 'buyer')), priority: str_(at(v, 'priority')), order: num_(at(v, 'order')),
+      buyer: str_(at(v, 'buyer')), priority: str_(at(v, 'priority')), order: orderRank_(at(v, 'order')),
       note: str_(at(v, 'note')), hall: str_(at(v, 'hall')) || hallFromPlace_(place),
       type: str_(at(v, 'type')) || (isYellow_(bgs[r - 1] && bgs[r - 1][0]) ? 'シャッター' : ''), req,
       crowd: crowdCols.map(c => ({ label: c.label.replace(/^混雑(対応)?(記録|状況)?/, '').replace(/[（）()]/g, '') || c.label, text: str_(v[c.i]) })).filter(c => c.text),

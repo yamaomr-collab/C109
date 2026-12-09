@@ -80,6 +80,17 @@ function colLetter_(n) {
 
 function str_(v) { return v == null ? '' : String(v).trim(); }
 
+// 「順番」の列：数字ならそのまま。記号（S・A+++・A++・A+・A・B++・B+・B・なし）なら並べる順の数字に
+const ORDER_MARKS = ['S', 'A+++', 'A++', 'A+', 'A', 'B++', 'B+', 'B'];
+function orderRank_(v) {
+  const n = num_(v);
+  if (n != null) return n;
+  const t = String(v == null ? '' : v).normalize('NFKC').replace(/\s/g, '').toUpperCase();
+  if (!t) return null;
+  const i = ORDER_MARKS.indexOf(t);
+  return i >= 0 ? i + 1 : ORDER_MARKS.length + 1;
+}
+
 function num_(v) {
   if (v === '' || v == null) return null;
   const n = Number(v);
@@ -708,7 +719,7 @@ function getState_(day, me) {
       row: r + 1, key: itemKey_(place, circle, item),
       place, circle, item,
       price: num_(at(v, 'price')), total: num_(at(v, 'total')),
-      buyer: str_(at(v, 'buyer')), priority: str_(at(v, 'priority')), order: num_(at(v, 'order')),
+      buyer: str_(at(v, 'buyer')), priority: str_(at(v, 'priority')), order: orderRank_(at(v, 'order')),
       note: str_(at(v, 'note')), hall: str_(at(v, 'hall')) || hallFromPlace_(place),
       type: str_(at(v, 'type')) || (isYellow_(bgs[r - 1] && bgs[r - 1][0]) ? 'シャッター' : ''), req,
       crowd: crowdCols.map(c => ({ label: c.label.replace(/^混雑(対応)?(記録|状況)?/, '').replace(/[（）()]/g, '') || c.label, text: str_(v[c.i]) })).filter(c => c.text),
