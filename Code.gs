@@ -2718,8 +2718,29 @@ function onDaySheetEdit(e) {
     const all = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
     const r = all.findIndex((v, i) => i && isAddRow_(v));
     if (r > 0) sh.getRange(r + 1, 2).setValue(false);
-    try { sh.getParent().toast(`${ADD_ROWS}行追加しました`, '買い物アプリ', 3); } catch (x) {}
+    try { sh.getParent().toast(`${ADD_ROWS}行追加しました（書式・数式もコピー）`, '買い物アプリ', 3); } catch (x) {}
   } catch (err) {
     try { e.range.setValue(false); e.range.getSheet().getParent().toast('行を追加できませんでした：' + err.message, '買い物アプリ', 6); } catch (x) {}
   }
+}
+
+// 手で実行：日別シートの「行を10追加」の上にある空き行に、最後のデータ行の書式・プルダウンをコピーし、
+// 集計の欄の数式の範囲ものばす（書式コピーが入る前の版で足した行を直すとき用。何度実行しても安全）
+function fixBlankRows() {
+  const ss = ss_();
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const all = sh.getDataRange().getValues();
+    const end = sumRowIdx_(all);
+    if (end < 0) return;
+    const F = fields_(all[0]);
+    const has = r => [F.place, F.circle, F.item].some(c => c != null && str_(all[r][c]));
+    let lastData = 0;
+    for (let r = 1; r < end; r++) if (has(r)) lastData = r;
+    const n = end - lastData - 1;
+    if (lastData < 1 || n < 1) return;
+    copyRowFormat_(sh, F, lastData + 1, lastData + 2, n);
+    extendSumRanges_(sh, lastData + 1, end + 1, end + 1);
+    Logger.log(`${name}：${lastData + 2}〜${end}行目（${n}行）を直しました`);
+  });
 }
