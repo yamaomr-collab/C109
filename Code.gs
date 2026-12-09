@@ -393,6 +393,7 @@ function getState_(day, me) {
     wishDeadline: (wishDeadline_(day) || '') && wishDeadline_(day).toISOString(),
     log: recentLog_(ss, 40),
     latest: latestByMember_(ss, day, mm.team),
+    tzWarn: role === 'admin' ? tzWarn_(ss) : '',
     serverTime: new Date().toISOString(), serverVersion: SERVER_VERSION,
   };
 }
@@ -425,19 +426,57 @@ function recentLog_(ss, n) {
 }
 
 // みんなの「最後に買ったサークル」（完了・一部・完売・買わない）
-function latestByMember_(ss, day, teams) {
+// 当日ログが数千行になっても毎回の同期で読み直さないよう、日ごとの索引（スクリプトのプロパティ）を使う。
+// 索引は操作を記録するたび（applyOps_）に更新。索引がないとき（GAS更新直後など）だけ、ログを後ろから読んで作り直す
+const LATEST_OPS = ['done', 'partial', 'soldout', 'skip'];
+// スプシを切り替えたとき（試作→本番）に前の索引を使わないよう、スプシのIDも鍵に入れる
+const latestKey_ = day => 'LATEST|' + (PROP.getProperty('SPREADSHEET_ID') || '') + '|' + day;
+// 索引をすべて消す（当日ログを手で直したとき・スプシを切り替えたとき。次の同期で作り直される）
+function resetLatest() {
+  Object.keys(PROP.getProperties()).filter(k => k.indexOf('LATEST|') === 0).forEach(k => PROP.deleteProperty(k));
+  Logger.log('「最後に買ったサークル」の索引を消しました（次の同期でログから作り直します）');
+}
+function readLatest_(day) {
+  const raw = PROP.getProperty(latestKey_(day));
+  if (raw == null) return null;
+  try { return JSON.parse(raw) || {}; } catch (e) { return null; }
+}
+function saveLatest_(day, idx) {
+  try { PROP.setProperty(latestKey_(day), JSON.stringify(idx)); } catch (e) { /* 保存できなくてもログから作り直せる */ }
+}
+function latestEntry_(r) {
+  return { at: iso_(r[0]), label: str_(r[4]), text: str_(r[6]), hall: str_(r[10]), place: str_(r[11]) };
+}
+// 当日ログを後ろから3,000行ずつ読み、その日の各メンバーの最後の完了を集める（全員そろうか先頭まで）
+function scanLatest_(ss, day) {
   const sh = ss.getSheetByName(LOG_SHEET);
-  const last = sh.getLastRow();
   const found = {};
-  if (last >= 2) {
-    const start = Math.max(2, last - 3000);
-    const rows = sh.getRange(start, 1, last - start + 1, LOG_HEADER.length).getValues();
+  if (!sh) return found;
+  const names = members_();
+  let end = sh.getLastRow();
+  const CHUNK = 3000;
+  while (end >= 2) {
+    const start = Math.max(2, end - CHUNK + 1);
+    const rows = sh.getRange(start, 1, end - start + 1, LOG_HEADER.length).getValues();
     for (let i = rows.length - 1; i >= 0; i--) {
       const r = rows[i];
       const m = str_(r[5]);
-      if (!m || found[m] || r[1] !== day) continue;
-      if (['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) < 0) continue;
-      found[m] = { member: m, at: iso_(r[0]), label: str_(r[4]), text: str_(r[6]), hall: str_(r[10]), place: str_(r[11]) };
+      if (!m || found[m] || str_(r[1]) !== day || LATEST_OPS.indexOf(r[3]) < 0) continue;
+      found[m] = latestEntry_(r);
+    }
+    if (names.every(n => found[n])) break;
+    end = start - 1;
+  }
+  return found;
+}
+function latestByMember_(ss, day, teams) {
+  let found = readLatest_(day);
+  if (!found) {
+    found = scanLatest_(ss, day);
+    // 作り直した索引は、ほかの人が操作中でなければ保存（操作中なら、その操作が保存する）
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(0)) {
+      try { if (!readLatest_(day)) saveLatest_(day, found); } finally { lock.releaseLock(); }
     }
   }
   return members_().map(m => Object.assign({ member: m, team: teams[m] || '' }, found[m] || { at: '' }))
@@ -753,6 +792,7 @@ function applyOps_(member, ops) {
     const logSh = ss.getSheetByName(LOG_SHEET);
     const ctxs = {};
     let ledger = null; // 当日ログの操作ID（キャッシュが切れたときの台帳）
+    const latest = {};  // 日 → みんなの最後の完了（索引。最後にまとめて保存）
     const seen = id => {
       if (cache.get('op_' + id)) return true;
       if (!ledger) {
@@ -779,8 +819,14 @@ function applyOps_(member, ops) {
           if (op.type === 'morning') setMorning_(ss, member, op); else addWallet_(ss, member, op);
         } else {
           const r = applyOne_(ss, ctxs, logSh, member, op);
-          logSh.appendRow([new Date(), op.day, op.row, op.type, r.label, member, r.logText,
-            r.wait == null ? '' : r.wait, r.queue == null ? '' : r.queue, op.id, r.hall, r.place]);
+          const logRow = [new Date(), op.day, op.row, op.type, r.label, member, r.logText,
+            r.wait == null ? '' : r.wait, r.queue == null ? '' : r.queue, op.id, r.hall, r.place];
+          logSh.appendRow(logRow);
+          if (LATEST_OPS.indexOf(op.type) >= 0) {
+            const d = String(op.day);
+            if (!latest[d]) latest[d] = readLatest_(d) || scanLatest_(ss, d); // scan は今書いた行も含む
+            latest[d][member] = latestEntry_(logRow);
+          }
           (r.notices || []).forEach(n => notices.push(n));
         }
         cache.put('op_' + op.id, '1', 21600);
@@ -790,6 +836,7 @@ function applyOps_(member, ops) {
         results.push({ id: op.id, ok: false, error: msg, conflict: msg.indexOf('競合') === 0 });
       }
     });
+    Object.keys(latest).forEach(d => saveLatest_(d, latest[d]));
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -1023,6 +1070,9 @@ function prevDoneMinutes_(logSh, member, day, at) {
       return Math.round((at - r[0]) / 60000);
     }
   }
+  // 直近500行になければ索引（ログが多い日でも、前の完了から何分かを出せるように）
+  const e = (readLatest_(day) || {})[member];
+  if (e && e.at) { const t = new Date(e.at); if (t < at) return Math.round((at - t) / 60000); }
   return null;
 }
 
@@ -1524,6 +1574,50 @@ function upgradeSheet() {
   hideAppSheets_(ss);
   hideResultColumns_(ss);
   CacheService.getScriptCache().remove('members');
+  resetLatest();
+  checkTimezone();
+}
+
+/* ========== タイムゾーンの確認 ========== */
+// 時刻の表示（HH:mm）や締め切りはコードで日本時間（Asia/Tokyo）に固定している。
+// ただし、スプシに書く日時（完了時刻・ログなど）はスプシのタイムゾーンで記録されるので、スプシが日本時間でないと時刻がずれて見える。
+// GASのプロジェクトのタイムゾーンは、ログの時刻やトリガーの表示に使われる（プロジェクトの設定で変更）
+const TZ = 'Asia/Tokyo';
+function tzStatus_(ss) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('tz');
+  if (hit) return JSON.parse(hit);
+  const st = { sheet: ss.getSpreadsheetTimeZone(), script: Session.getScriptTimeZone() };
+  cache.put('tz', JSON.stringify(st), 600);
+  return st;
+}
+// 幹部の画面に出す警告（問題がなければ空）
+function tzWarn_(ss) {
+  try {
+    const st = tzStatus_(ss);
+    const bad = [];
+    if (st.sheet !== TZ) bad.push(`スプシが ${st.sheet}（ファイル → 設定 → タイムゾーンを「(GMT+09:00) 東京」に）`);
+    if (st.script !== TZ) bad.push(`GASが ${st.script}（プロジェクトの設定 → タイムゾーンを「(GMT+09:00) 日本標準時 - 東京」に）`);
+    return bad.length ? 'タイムゾーンが日本時間ではありません：' + bad.join('／') : '';
+  } catch (e) { return ''; }
+}
+// エディタから実行：今のタイムゾーンと、同じ時刻がそれぞれでどう見えるかをログに出す
+function checkTimezone() {
+  const ss = ss_();
+  CacheService.getScriptCache().remove('tz');
+  const st = tzStatus_(ss), now = new Date();
+  const f = tz => Utilities.formatDate(now, tz, 'yyyy/MM/dd HH:mm');
+  Logger.log(`スプシ：${st.sheet}（${f(st.sheet)}）／GAS：${st.script}（${f(st.script)}）／日本時間：${f(TZ)}`);
+  Logger.log(tzWarn_(ss) || 'OK：どちらも日本時間です');
+}
+// エディタから実行：スプシのタイムゾーンを日本時間にする。
+// ※ すでに入っている日時は「見た目の時刻」のまま意味が変わる（例：UTCで 01:00 と記録されていたものは、日本時間の 01:00 になる）。
+//    本番前（ログが空のうち）に実行すること
+function fixSheetTimezone() {
+  const ss = ss_();
+  ss.setSpreadsheetTimeZone(TZ);
+  CacheService.getScriptCache().remove('tz');
+  checkTimezone();
 }
 
 /* ========== アプリが作るシートは非表示に ========== */
