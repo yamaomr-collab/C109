@@ -2606,6 +2606,8 @@ function addDayRows_(sh, n, force) {
   } else {
     sh.insertRowsAfter(lastData + 1, n);
   }
+  // 書式（罫線・文字・表示形式など）とプルダウン（入力規則）を、最後のデータ行からコピーする
+  if (lastData >= 1) copyRowFormat_(sh, F, lastData + 1, start, n);
   // 数式を上の行（最後のデータ行）と同じ形で入れる。メンバー列・結果列・ID・配置・サークル名・ホールには入れない
   if (lastData >= 1) {
     const skip = {};
@@ -2623,6 +2625,31 @@ function addDayRows_(sh, n, force) {
     });
   }
   return start;
+}
+
+// 行の書式をコピー：罫線・文字の大きさ・表示形式・揃え・プルダウン。
+// 背景色はコピーしない（配置の黄色＝シャッター、取り込みの青など、行ごとの意味がある色のため）。条件付き書式の範囲ものばす
+function copyRowFormat_(sh, F, tplRow, start, n) {
+  const cols = sh.getLastColumn();
+  const tpl = sh.getRange(tplRow, 1, 1, cols);
+  const dst = sh.getRange(start, 1, n, cols);
+  const bgs = dst.getBackgrounds();                        // 今の背景色はあとで戻す
+  tpl.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  tpl.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+  dst.setBackgrounds(bgs);
+  // 条件付き書式：最後のデータ行で終わっている範囲を、足した行の終わりまでのばす
+  const endRow = start + n - 1;
+  let changed = false;
+  const rules = sh.getConditionalFormatRules().map(rule => {
+    const rs = rule.getRanges();
+    const out = rs.map(r => {
+      const last = r.getLastRow();
+      if (r.getRow() <= tplRow && last >= tplRow && last < endRow) { changed = true; return sh.getRange(r.getRow(), r.getColumn(), endRow - r.getRow() + 1, r.getNumColumns()); }
+      return r;
+    });
+    return changed ? rule.copy().setRanges(out).build() : rule;
+  });
+  if (changed) sh.setConditionalFormatRules(rules);
 }
 
 // 集計の欄（終わりの行から下）の数式の範囲をのばす。
