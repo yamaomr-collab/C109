@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v42'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v43'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -1523,7 +1523,9 @@ function bankCalc(who) {
   });
   const openReq = S.items.filter(it => (it.req || {})[me] > 0 && !isClosed(it)).length;
   const openMine = S.items.filter(it => owner(it) === me && !isClosed(it)).length;
-  return { need, tbd, advanced, owe, net: owe - advanced, pend, nop, openReq, openMine };
+  // 先払い金（事前に銀行へ渡したお金）は、精算で払う額から差し引く（精算シートの「先払い金」と同じ）
+  const prepay = prepaid(me);
+  return { need, tbd, advanced, owe, prepay, net: owe - advanced - prepay, pend, nop, openReq, openMine };
 }
 async function bankConfirm(need) {
   if (!navigator.onLine) return toast('オフラインのため送れません');
@@ -1553,6 +1555,7 @@ function renderBank(part) {
       ${done ? '' : `<div class="warnline" style="margin-bottom:8px">まだ終わっていないものがあります（自分の依頼物 ${c.openReq}件・担当分 ${c.openMine}件）。ぜんぶ終わると金額が確定します</div>`}
       <div class="bankrow"><span>自分が頼んだ分（他の人が買ってくれた）</span><b>${yen(c.owe)}</b></div>
       <div class="bankrow"><span>他の人の分を立て替えた</span><b>− ${yen(c.advanced)}</b></div>
+      ${c.prepay ? `<div class="bankrow"><span>先払い金（事前に銀行へ渡した）</span><b>− ${yen(c.prepay)}</b></div>` : ''}
       <div class="bankrow total ${pay ? 'pay' : 'get'}"><span>${zero ? '精算なし' : pay ? '銀行に払う' : '銀行から受け取る'}</span><b>${yen(Math.abs(c.net))}</b></div>
       ${c.pend.length ? `<div class="warnline" style="margin-top:8px">⚠️ 一部しか買えず、内訳が未定のものが ${c.pend.length}件あります（この計算には入っていません）</div>
         ${c.pend.map(it => `<div class="hi" onclick="openAlloc(${it.row})"><b>${esc(it.circle)}</b><span class="item">${esc(it.item)} ${esc(it.qty)}/${esc(it.total)}点</span><span class="n">内訳 ›</span></div>`).join('')}` : ''}
@@ -1747,7 +1750,7 @@ function importantNotices() {
   (S.bankTx || []).forEach(t => {
     const needMe = t.state === '確認待ち' && (t.by === t.name ? (S.isAdmin && t.name !== me) : t.name === me);
     if (needMe) out.push({ key: `${d}|tx|${t.id}`, at: t.at, view: 'settle', keep: true,
-      text: `🤝 確認待ち：${t.name} ${t.dir === 'pay' ? '→ 銀行に支払い' : '← 銀行から受け取り'} ${yen(t.amount)}`, sub: `記録 ${t.by}・精算タブで「確認OK」を押すと消えます` });
+      text: `🤝 確認待ち：${t.name} ${TXLABEL[t.dir] || TXLABEL.pay} ${yen(t.amount)}`, sub: `記録 ${t.by}・精算タブで「確認OK」を押すと消えます` });
   });
   // 自分の品を買ってくれた人が、受け渡し所に着いた
   const buyers = new Set(S.items.filter(it => (it.req || {})[me] > 0 && owner(it) !== me && (gotQty(it, me) || 0) > 0).map(owner));
@@ -1804,14 +1807,17 @@ function goToView(v) {
 }
 
 /* ===== 銀行との授受（支払った・受け取ったの記録と確認） ===== */
-const txSum = name => (S.bankTx || []).filter(t => t.name === name && t.state !== '取消')
+// 先払い（prepay）は精算額のほうで差し引くので、授受の合計には入れない
+const TXLABEL = { pay: '→ 銀行に支払い', receive: '← 銀行から受け取り', prepay: '→ 銀行に先払い' };
+const prepaid = name => (S.bankTx || []).filter(t => t.name === name && t.dir === 'prepay' && t.state !== '取消').reduce((a, t) => a + t.amount, 0);
+const txSum = name => (S.bankTx || []).filter(t => t.name === name && t.state !== '取消' && t.dir !== 'prepay')
   .reduce((a, t) => { const v = t.dir === 'pay' ? t.amount : -t.amount; a.all += v; if (t.state === '確認済み') a.ok += v; return a; }, { all: 0, ok: 0 });
 function txLine(t) {
   const mine = t.name === S.me;
   const needMe = t.state === '確認待ち' && (t.by === t.name ? (S.isAdmin && !mine) : mine);
   const st = t.state === '確認済み' ? `<span class="ok-t">✓ 確認済み ${esc(t.confBy)} ${hm(t.confAt)}</span>` : t.state === '取消' ? '<span class="team">取消</span>' : `<span style="color:var(--warn)">確認待ち（${t.by === t.name ? '銀行' : esc(t.name) + 'さん'}）</span>`;
   return `<div class="hi" style="cursor:default;align-items:flex-start;${t.state === '取消' ? 'opacity:.5' : ''}">
-    <div style="flex:1;min-width:0"><div><b>${esc(t.name)}</b> ${t.dir === 'pay' ? '→ 銀行に支払い' : '← 銀行から受け取り'} <b>${yen(t.amount)}</b></div>
+    <div style="flex:1;min-width:0"><div><b>${esc(t.name)}</b> ${TXLABEL[t.dir] || TXLABEL.pay} <b>${yen(t.amount)}</b></div>
       <div class="team">${hm(t.at)} ${esc(t.method)}・記録 ${esc(t.by)}${t.memo ? '・' + esc(t.memo) : ''}</div>
       <div class="team">${st}</div>
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
@@ -1831,13 +1837,14 @@ function renderBankTx(c) {
       <div class="grid3" style="grid-template-columns:1fr 1fr;margin-top:10px">
         <button class="btn ${remain > 0 ? 'pri' : ''}" onclick="openTx('pay',${Math.max(0, remain)})">💴 銀行に払った</button>
         <button class="btn ${remain < 0 ? 'pri' : ''}" onclick="openTx('receive',${Math.max(0, -remain)})">💰 銀行から受け取った</button></div>
-      <div class="team" style="margin-top:6px">記録すると銀行（幹部）に通知が行き、確認されると「✓ 確認済み」になります。振込やPayPayの画面を証拠として付けられます</div>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="openTx('prepay',0)">🏦 先払いした（事前に銀行へ渡した）</button>
+      <div class="team" style="margin-top:6px">記録すると銀行（幹部）に通知が行き、確認されると「✓ 確認済み」になります。振込やPayPayの画面を証拠として付けられます。先払いは上の精算額から差し引かれます</div>
     </div>${mine.map(txLine).join('')}</div>`;
   if (S.isAdmin) {
     const all = (S.bankTx || []).filter(t => t.name !== S.me);
     const wait = all.filter(t => t.state === '確認待ち' && t.by === t.name);
     const rows = S.members.map(m => {
-      const n = bankCalc(m).net, t = txSum(m), r = n - t.all;
+      const n = bankCalc(m).net, t = txSum(m), r = n - t.all; // n は先払いを差し引いた額
       return `<div class="hi" style="cursor:default"><b style="min-width:84px">${esc(m)}</b>
         <span class="item">${n === 0 ? '精算なし' : (n > 0 ? '払う ' : '受取 ') + yen(Math.abs(n))}</span>
         <span class="n ${r === 0 && t.all === t.ok ? 'ok-t' : ''}" onclick="openTx(${r < 0 ? "'receive'" : "'pay'"},${Math.abs(r)},'${esc(m)}')">${r === 0 ? (t.all === t.ok ? '✓' : '確認待ち') : '残 ' + yen(Math.abs(r)) + ' ›'}</span></div>`;
@@ -1853,7 +1860,8 @@ let txFile = null;
 function openTx(dir, amount, who) {
   txFile = null;
   const name = who || S.me;
-  showSheet(`<div class="act"><h3>${esc(name)}${dir === 'pay' ? ' → 銀行に払った' : ' ← 銀行から受け取った'}</h3>
+  showSheet(`<div class="act"><h3>${esc(name)}${{ pay: ' → 銀行に払った', receive: ' ← 銀行から受け取った', prepay: ' → 銀行に先払いした' }[dir]}</h3>
+    ${dir === 'prepay' ? '<div class="team" style="margin-bottom:8px">買い物の前に銀行（幹部）へ渡したお金。精算のとき、銀行に払う額から差し引かれます（多ければ受け取る額が増えます）</div>' : ''}
     <div class="qp"><label>金額<input id="tA" type="number" inputmode="numeric" value="${amount || ''}"></label>
       <label>方法<select id="tM"><option>現金</option><option>PayPay</option><option>銀行振込</option><option>その他</option></select></label></div>
     <div class="field"><input id="tN" placeholder="メモ（任意）"></div>
@@ -1879,7 +1887,7 @@ async function saveTx(dir, name) {
 }
 async function txConfirm(id) {
   const t = (S.bankTx || []).find(x => x.id === id); if (!t) return;
-  if (!confirm(`${t.name} さん ${t.dir === 'pay' ? '→ 銀行' : '← 銀行'} ${yen(t.amount)}（${t.method}）を確認しましたか？`)) return;
+  if (!confirm(`${t.name} さん ${TXLABEL[t.dir] || TXLABEL.pay} ${yen(t.amount)}（${t.method}）を確認しましたか？`)) return;
   try { await api({ action: 'bankTxConfirm', id }); toast('確認しました'); refresh(); } catch (e) { toast('できませんでした：' + e.message); }
 }
 async function txCancel(id) {

@@ -1843,8 +1843,12 @@ function bankEvidenceFolder_() {
   if (!f) { f = DriveApp.createFolder('C109_銀行エビデンス（非公開）'); PROP.setProperty('BANK_FOLDER_ID', f.getId()); }
   return f;
 }
+// 区分（シートの値）→ 画面での種類。「先払い」は精算シートの「先払い金」行が SUMIFS で拾う
+const TX_KIND = { pay: '銀行に支払い', receive: '銀行から受け取り', prepay: '先払い' };
+const TX_DIR_ = { '銀行に支払い': 'pay', '銀行から受け取り': 'receive', '先払い': 'prepay' };
+const TX_TEXT = { pay: '→ 銀行に支払い', receive: '← 銀行から受け取り', prepay: '→ 銀行に先払い' };
 function txObj_(r, i) {
-  return { row: i + 1, id: str_(r[0]), at: iso_(r[1]), day: str_(r[2]), name: str_(r[3]), dir: str_(r[4]) === '銀行から受け取り' ? 'receive' : 'pay',
+  return { row: i + 1, id: str_(r[0]), at: iso_(r[1]), day: str_(r[2]), name: str_(r[3]), dir: TX_DIR_[str_(r[4])] || 'pay',
     amount: Number(r[5]) || 0, method: str_(r[6]), by: str_(r[7]), hasImg: !!str_(r[8]), memo: str_(r[9]),
     confBy: str_(r[10]), confAt: iso_(r[11]), state: str_(r[12]) || '確認待ち' };
 }
@@ -1860,7 +1864,7 @@ function bankTx_(member, req) {
   if (mm.names.indexOf(name) < 0) throw new Error('メンバーにいない名前です: ' + name);
   const amount = Math.round(Number(req.amount));
   if (!(amount > 0)) throw new Error('金額を入れてください');
-  const dir = req.dir === 'receive' ? '銀行から受け取り' : '銀行に支払い';
+  const dir = TX_KIND[req.dir] || TX_KIND.pay;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   let rec;
@@ -1887,7 +1891,7 @@ function bankTx_(member, req) {
     lock.releaseLock();
   }
   // 相手側に確認をお願いする
-  const text = `🏦 ${name} さん ${rec.dir === 'pay' ? '→ 銀行に支払い' : '← 銀行から受け取り'} ¥${amount.toLocaleString()}（${rec.method}・${String(req.day).split('_')[0]}）\n記録：${member}${rec.hasImg ? '（証拠画像あり）' : ''}\n→ アプリの銀行タブで「確認」をお願いします`;
+  const text = `🏦 ${name} さん ${TX_TEXT[rec.dir]} ¥${amount.toLocaleString()}（${rec.method}・${String(req.day).split('_')[0]}）\n記録：${member}${rec.hasImg ? '（証拠画像あり）' : ''}\n→ アプリの銀行タブで「確認」をお願いします`;
   if (name === member) {
     const admins = Object.keys(mm.admin).filter(a => a !== member);
     const viaDM = admins.filter(a => sendDM_(a, text));
