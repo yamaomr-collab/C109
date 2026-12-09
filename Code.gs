@@ -82,7 +82,7 @@ function doPost(e) {
     }
     switch (req.action) {
       case 'state':
-        return json_(Object.assign({ ok: true, me: user.member }, getState_(req.day, user.member)));
+        return json_(stateReply_(user.member, req));
       case 'ops':
         return json_(Object.assign({ ok: true, me: user.member }, applyOps_(user.member, req.ops || [])));
       case 'upload':
@@ -109,6 +109,8 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, savePost_(user.member, req)));
       case 'saveGuide':
         return json_(Object.assign({ ok: true, me: user.member }, saveGuide_(user.member, req)));
+      case 'reloadMembers':
+        return json_(Object.assign({ ok: true, me: user.member }, reloadMembers_(user.member)));
       case 'deleteGuide':
         return json_(Object.assign({ ok: true, me: user.member }, deleteGuide_(user.member, req)));
       default:
@@ -199,6 +201,14 @@ function memberMap_() {
   const map = { byId, byName, team, admin, names };
   cache.put('members', JSON.stringify(map), 120);
   return map;
+}
+
+// 幹部用：「メンバー」シートを直したあと、2分のキャッシュを待たずに読み直す
+function reloadMembers_(member) {
+  if (!memberMap_().admin[member]) throw new Error('幹部のみ操作できます');
+  CacheService.getScriptCache().remove('members');
+  const mm = memberMap_();
+  return { count: mm.names.length, admins: Object.keys(mm.admin).length };
 }
 
 /* ========== 読み込み ========== */
@@ -326,6 +336,23 @@ function getState_(day, me) {
     latest: latestByMember_(ss, day, mm.team),
     serverTime: new Date().toISOString(), serverVersion: SERVER_VERSION,
   };
+}
+
+// 同期の軽量化：内容の指紋（hash）が画面の持っているもの（since）と同じなら、中身を送らない。
+// スプシの読み込みは毎回するが、送る量（とスマホ側の描き直し）がほぼゼロになる
+function stateReply_(me, req) {
+  const st = getState_(req.day, me);
+  const serverTime = st.serverTime;
+  delete st.serverTime; // 毎回変わるので指紋に含めない
+  const hash = stateHash_(Object.assign({ me }, st));
+  if (req.since && req.since === hash) {
+    return { ok: true, me, same: true, day: st.day, hash, serverTime, serverVersion: SERVER_VERSION };
+  }
+  return Object.assign({ ok: true, me }, st, { hash, serverTime });
+}
+function stateHash_(o) {
+  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(o), Utilities.Charset.UTF_8);
+  return Utilities.base64EncodeWebSafe(d).replace(/=+$/, '');
 }
 
 function recentLog_(ss, n) {
