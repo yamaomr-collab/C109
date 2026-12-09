@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v50'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v51'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -1016,7 +1016,7 @@ function csvDayIdx(v) {
 // → { circles:[{place, circle, hall, dayIdx, color}], colors:{番号:{hex, label}} }
 function csvCircles(text) {
   const rows = parseCsvText(text);
-  const out = [], colors = {};
+  const out = [], colors = {}; let skipped = 0;
   const z = v => String(v == null ? '' : v).normalize('NFKC').trim();
   if (rows.some(r => z(r[0]) === 'Circle')) {
     // Webカタログ：Color,番号,色(RRGGBB),…,説明 ／ Circle,シリアル,色番号(C列),ページ,カット,曜日,地区,ブロック,スペース番号,ジャンル,サークル名,読み,執筆者,…,スペース番号補助(0=a,1=b)
@@ -1030,11 +1030,13 @@ function csvCircles(text) {
       const place = block && no ? `${block}-${no.padStart(2, '0')}${ab}` : '';
       out.push({ place, circle: z(r[10]), hall: z(r[6]), dayIdx: csvDayIdx(r[5]), color: z(r[2]) || 'なし' });
     });
-    return { circles: out, colors };
+    // 「UnKnown,」の行＝今回の配置がないお気に入り（不参加・落選など）。取り込まない
+    skipped = rows.filter(r => z(r[0]) === 'UnKnown').length;
+    return { circles: out, colors, skipped };
   }
   // 見出しのある表：配置（スペース）・サークル名・ホール（地区）・日（曜日）・色
   const hi = rows.findIndex(r => r.some(c => /サークル名?/.test(z(c))));
-  if (hi < 0) return { circles: out, colors };
+  if (hi < 0) return { circles: out, colors, skipped };
   const h = rows[hi].map(z);
   const col = re => h.findIndex(x => re.test(x));
   const cP = col(/^(配置|スペース)/), cC = col(/^サークル(名)?$|^サークル名/), cH = col(/^(ホール|地区)/), cD = col(/^(日|曜日|参加日)/), cK = col(/^(色|チェック色)/);
@@ -1043,7 +1045,7 @@ function csvCircles(text) {
     if (!circle && !place) return;
     out.push({ place, circle, hall: cH >= 0 ? z(r[cH]) : '', dayIdx: cD >= 0 ? csvDayIdx(r[cD]) : null, color: (cK >= 0 && z(r[cK])) || 'なし' });
   });
-  return { circles: out, colors };
+  return { circles: out, colors, skipped };
 }
 function openCsvImport() {
   csvImp = { step: 1, who: S.me, files: [], circles: [], colors: {}, pick: {}, unknownTo: Math.max(0, S.days.indexOf(S.day)), result: null, busy: false };
@@ -1081,6 +1083,7 @@ function renderCsvImport() {
   } else if (c.step === 2) {
     const nums = csvColorNums();
     body = `<div class="item">${esc(c.files.join('、'))}：${c.circles.length}件。取り込む色を選んでください。</div>
+      ${c.skipped ? `<div class="team" style="margin:-2px 2px 8px">今回の配置がないお気に入り ${c.skipped}件（不参加など）は取り込みません</div>` : ''}
       <div class="ho">${nums.map(n => { const k = c.circles.filter(x => x.color === n).length;
         return `<label class="hi" style="align-items:center;gap:10px"><input type="checkbox" ${c.pick[n] ? 'checked' : ''} onchange="csvImp.pick['${esc(n)}']=this.checked;renderCsvImport()" style="width:22px;height:22px">
           ${csvSwatch(n)}<span style="flex:1">${csvColorName(n)}</span><b>${k}件</b></label>`; }).join('')}</div>
@@ -1110,8 +1113,8 @@ function renderCsvImport() {
   showSheet(`<div class="act">${head}${body}</div>`);
 }
 async function csvPick(files) {
-  const c = csvImp; c.files = []; c.circles = []; c.colors = {}; c.pick = {};
-  for (const f of files) { const r = csvCircles(await readCsvFile(f)); c.files.push(f.name); c.circles.push(...r.circles); Object.assign(c.colors, r.colors); }
+  const c = csvImp; c.files = []; c.circles = []; c.colors = {}; c.pick = {}; c.skipped = 0;
+  for (const f of files) { const r = csvCircles(await readCsvFile(f)); c.files.push(f.name); c.circles.push(...r.circles); Object.assign(c.colors, r.colors); c.skipped += r.skipped || 0; }
   if (!c.circles.length) { toast('サークルが読み取れませんでした（CSVの形を確認してください）'); return renderCsvImport(); }
   const nums = csvColorNums();
   if (nums.length === 1) c.pick[nums[0]] = true; // 色が1つだけなら選ぶ必要なし

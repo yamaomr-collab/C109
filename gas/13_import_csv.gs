@@ -10,9 +10,10 @@
 
 const IMPORT_COLOR = '#cfe2f3'; // 取り込みで塗るセルの色（薄い青）
 
-// 配置の比べ方：全角→半角、空白・ハイフンをとる、先頭の 東/西/南（＋数字）をとる、小文字に
+// 配置の比べ方：全角→半角、空白・ハイフンをとる、先頭の 東/西/南（＋数字）をとる、最後の a/b だけ小文字に
+// （ブロックの大文字・小文字は区別する：東の「A」と南の「a」は別のブロック）
 function placeKey_(p) {
-  return String(p || '').normalize('NFKC').replace(/[\s\-－ー―‐]/g, '').replace(/^[東西南]\d*/, '').toLowerCase();
+  return String(p || '').normalize('NFKC').replace(/[\s\-－ー―‐]/g, '').replace(/^[東西南]\d*/, '').replace(/[AB]$/, m => m.toLowerCase());
 }
 function circleKey_(c) { return String(c || '').normalize('NFKC').replace(/\s/g, '').toLowerCase(); }
 
