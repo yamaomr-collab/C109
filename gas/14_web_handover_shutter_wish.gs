@@ -1,4 +1,4 @@
-/* ========== 戦利品の受け渡し ========== */
+/* ========== Webアプリ：受け渡し・シャッター抽出・欲しい！リクエスト ========== */
 
 // 受け渡しシート: 日 / 行 / サークル / 依頼者 / 購入者 / 渡した時刻 / 記録者
 function getHandover_(ss, day) {
@@ -35,7 +35,6 @@ function setHandover_(ss, member, op) {
   else if (op.done) sh.appendRow(rowVals);
 }
 
-/* ========== シャッター抽出 ========== */
 // 抽出シート: 日 / ホール列 / 並ぶ人 / 前後 / 初手 / 整列時刻 / 放出時刻 / 記録者（1行＝1人。同じ列に複数人なら行を増やす）
 
 function shutterSheet_(ss) {
@@ -93,7 +92,6 @@ function setShutter_(ss, member, op) {
   return notices;
 }
 
-/* ========== 欲しい！リクエスト ========== */
 // リクエストシート: ID / 日 / 行 / サークル / 頒布物 / 依頼者 / 数 / メモ / 状態 / 処理者 / 申請時刻 / 処理時刻 / 理由
 const WISH_HEADER = ['ID', '日', '行', 'サークル', '頒布物', '依頼者', '数', 'メモ', '状態', '処理者', '申請時刻', '処理時刻', '理由'];
 
@@ -191,4 +189,3 @@ function decideWish_(member, req) {
   if (!sendDM_(str_(w[5]), text)) sendChannel_({ text, mention: [str_(w[5])] });
   return { decided: true };
 }
-

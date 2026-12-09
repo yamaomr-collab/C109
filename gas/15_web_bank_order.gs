@@ -1,4 +1,4 @@
-/* ========== 銀行（朝の所持金確認） ========== */
+/* ========== Webアプリ：銀行（朝の所持金）・個人の並び順 ========== */
 
 // 銀行シート: 日 / 名前 / 必要額 / 上乗せ / 合計 / 確認時刻
 function getBank_(ss, day) {
@@ -38,8 +38,6 @@ function bankCheck_(member, req) {
   return { at: now.toISOString(), total };
 }
 
-/* ========== 個人の並び順 ========== */
-
 function getOrder_(ss, me, day) {
   const sh = ss.getSheetByName(ORDER_SHEET);
   if (!sh) return [];
@@ -62,4 +60,3 @@ function saveOrder_(ss, me, day, keys) {
   }
   sh.appendRow(rowVals);
 }
-

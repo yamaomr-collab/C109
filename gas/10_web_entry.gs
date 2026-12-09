@@ -1,4 +1,4 @@
-/* ========== 入口 ========== */
+/* ========== Webアプリ：入口（アプリからの呼び出しを振り分ける） ========== */
 
 function doGet() {
   return json_({ ok: true, msg: 'alive' });
@@ -69,4 +69,3 @@ function doPost(e) {
 function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
-

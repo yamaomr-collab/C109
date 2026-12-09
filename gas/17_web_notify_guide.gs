@@ -1,4 +1,4 @@
-/* ========== Discord 通知 ========== */
+/* ========== Webアプリ：Discord通知・案内・投稿 ========== */
 
 function mergeNotices_(notices) {
   const out = [], tr = {}, dm = {};
@@ -70,8 +70,6 @@ function sendDM_(memberName, text) {
     return false;
   }
 }
-
-/* ========== 案内・投稿 ========== */
 
 // 案内シート: A=順番 B=アイコン C=タイトル D=対象（全員/メンバー/幹部） E=本文（Markdown）
 function getGuides_(ss, role) {
@@ -146,19 +144,3 @@ function savePost_(member, req) {
   if (kind === 'トラブル') sendChannel_({ text: `🚨 トラブル報告（${member}）\n${text}` });
   return { saved: true };
 }
-
-/* ========== 振り返り ========== */
-
-function buildReview() {
-  const ss = ss_();
-  const rows = ss.getSheetByName(LOG_SHEET).getDataRange().getValues().slice(1)
-    .filter(r => ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0);
-  let sh = ss.getSheetByName('振り返り');
-  if (!sh) sh = newSheet_(ss, '振り返り');
-  sh.clear();
-  const out = [['完了時刻', '日', '実行者', 'ホール', '対象', '結果', '前の完了からの分', '並び時間(分)']]
-    .concat(rows.map(r => [r[0], r[1], r[5], r[10], r[4], r[6], r[7], r[8]]));
-  sh.getRange(1, 1, out.length, out[0].length).setValues(out);
-  sh.setFrozenRows(1);
-}
-

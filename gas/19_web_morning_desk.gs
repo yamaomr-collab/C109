@@ -1,4 +1,4 @@
-/* ========== 朝の受付（カンパ・通行証）とカンパ財布：幹部用 ========== */
+/* ========== Webアプリ：朝の受付（カンパ・通行証）とカンパ財布 ========== */
 
 const dayLabel_ = day => String(day || '').split('_')[0].normalize('NFKC'); // '1日目_29日(火)' → '1日目'
 
@@ -12,6 +12,7 @@ function morningSheet_(ss) {
   }
   return sh;
 }
+
 function walletSheet_(ss) {
   let sh = ss.getSheetByName(WALLET_SHEET);
   if (!sh) {
@@ -136,4 +137,3 @@ function addWallet_(ss, member, op) {
     if (amt !== cur) walletAppend_(ss, op.day, '残高合わせ', memo || `数えたら ¥${amt.toLocaleString()}`, amt - cur, member, op.id);
   } else throw new Error('不明な区分です');
 }
-

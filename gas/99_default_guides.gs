@@ -1,14 +1,5 @@
-/* ========== 小物 ========== */
-
-function str_(v) { return v == null ? '' : String(v).trim(); }
-function num_(v) {
-  if (v === '' || v == null) return null;
-  const n = Number(v);
-  return isNaN(n) ? null : n;
-}
-function iso_(v) { return v instanceof Date ? v.toISOString() : ''; }
-
 /* ========== 案内ページの初期内容（upgradeSheet で「案内」シートが無いときだけ書き込む） ========== */
+
 // 列: 順番 / アイコン / タイトル / 対象（全員・メンバー・幹部） / 本文（Markdown）
 const DEFAULT_GUIDES = [
   [1, '🤝', 'グループへの参加を検討している人へ', '全員', `> 👀 **興味を持ってくれてありがとうございます！**

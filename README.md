@@ -177,21 +177,44 @@
 
 ---
 
-## よく使うGAS関数（エディタから手動で実行）
+## GASのコードがどこで動くか
+
+GASに貼るのは `Code.gs` 1ファイル。リポジトリでは `gas/` に分けてあり、`node tools/build-gas.js` で名前順につなげて `Code.gs` を作る。
+ファイル名の番号で「どこで動くか」を分けている。
+
+| 番号 | 区分 | 動くきっかけ | ファイル |
+|---|---|---|---|
+| 00 | 設定 | ― | `00_config.gs`（定数。いちばん先に置く） |
+| 01〜09 | 共通 | ほかから呼ばれる | `01_common_utils`（小物）／`02_common_sheets`（日別シートの探し方・「集計」の手前まで・列の見出し・ID・アプリ用シート・タイムゾーン）／`03_common_members`（メンバー表）／`04_common_day_rows`（行を足す：書式・数式・集計の範囲も） |
+| 10〜29 | **Webアプリ** | アプリ（画面）からの呼び出し（`doPost`）。**デプロイした版**で動く | `10_web_entry`（入口）／`11_web_auth`／`12_web_read`／`13_web_write`／`14_web_handover_shutter_wish`／`15_web_bank_order`／`16_web_oshinagaki`／`17_web_notify_guide`／`18_web_report_banktx`／`19_web_morning_desk`／`20_web_import_csv` |
+| 50〜59 | **スプシで動く** | スプシの編集・時間のトリガー。デプロイではなく**エディタに保存されているコード**で動く | `50_sheet_add_rows`（「行を10追加」：`onDaySheetEdit`）／`51_sheet_auto_oshi`（お品書きの自動取得：`autoFetchOshi`） |
+| 90〜98 | **手で実行** | エディタで関数を選んで実行 | `90_manual_setup`（`upgradeSheet`・`setupPrototype`）／`91_manual_tools`（下の表の道具） |
+| 99 | 初期データ | ― | `99_default_guides`（案内ページの初期内容） |
+
+### スプシで動くもの（トリガー）
+
+| 関数 | きっかけ | 何をするか | トリガーを入れるのは |
+|---|---|---|---|
+| `onDaySheetEdit` | スプシの編集 | 日別シートの「行を10追加」（＜集計＞のすぐ上の行）のB列にチェック → その上に10行追加（書式・プルダウン・数式・集計の範囲も） | `upgradeSheet`（接続先スプシが変わったら入れ直す） |
+| `autoFetchOshi` | 1時間ごと | リンクはあるのにお品書きが空の行の画像を取り込む | `setupAutoFetchTrigger` |
+
+### 手で実行するもの
 
 | 関数 | 用途 |
 |---|---|
-| `showAppSheets` / `hideAppSheets` | アプリ用シート（メンバー・当日ログなど）を表示／非表示に（ふだんは非表示） |
-| `showResultColumns` / `hideResultColumns` | 日別シートのアプリ用の列（状況〜ID）を表示／非表示に |
+| `upgradeSheet` | 接続先スプシに結果列・各シート・「行を10追加」の行とトリガーを追加（何度実行しても安全） |
 | `setupPrototype` | テスト用スプシをダミーデータ入りで新規作成し、接続先にする |
-| `upgradeSheet` | 接続先スプシに結果列・各シートを追加（何度実行しても安全） |
-| `addMemberRun` / `addMember(名前, チーム)` | メンバー追加（メンバーシート＋日別シートの希望列） |
 | `setupAutoFetchTrigger` | お品書きの自動取得を1時間ごとに実行する設定 |
 | `autoFetchOshi` | お品書きの自動取得を今すぐ実行 |
-| `buildReview` | 当日ログから「振り返り」シートを作る |
+| `showAppSheets` / `hideAppSheets` | アプリ用シート（当日ログなど）を表示／非表示に（ふだんは非表示） |
+| `showResultColumns` / `hideResultColumns` | 日別シートのアプリ用の列（状況〜ID）を表示／非表示に |
+| `addMemberRun` / `addMember(名前, チーム)` | メンバー追加（メンバーシート＋日別シートの希望列） |
 | `checkTimezone` | スプシとGASのタイムゾーンを確認（日本時間でなければ直し方をログに出す） |
 | `fixSheetTimezone` | スプシのタイムゾーンを日本時間にする（既存の日時の意味が変わるので本番前に） |
 | `resetLatest` | イマココ（みんなの最後の購入）の索引を消す。当日ログを手で直したときに。次の同期で作り直す |
+| `cleanGenericOshi` | 3サークル以上に入っている同じ画像（ロゴなど）をお品書きから外す |
+| `buildReview` | 当日ログから「振り返り」シートを作る |
+| `fixBlankRows` | 「行を10追加」の上の空き行に、最後のデータ行の書式・プルダウンをコピーし、集計の範囲ものばす |
 
 ---
 

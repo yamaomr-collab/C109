@@ -1,4 +1,5 @@
-/* ========== 戻り報告（買い物完了 → 受け渡し所に到着） ========== */
+/* ========== Webアプリ：戻り報告・銀行との授受 ========== */
+
 function reportSheet_(ss) {
   let sh = ss.getSheetByName(REPORT_SHEET);
   if (!sh) {
@@ -8,6 +9,7 @@ function reportSheet_(ss) {
   }
   return sh;
 }
+
 // { 名前: { done: {at, eta}, arrived: {at} } }（あとの記録が優先。「取消」で消える）
 function getReports_(ss, day) {
   const sh = ss.getSheetByName(REPORT_SHEET);
@@ -25,8 +27,10 @@ function getReports_(ss, day) {
   });
   return out;
 }
+
 // 当日朝の点呼（起床 → 出発 → 集合場所に到着）。通知はせず、アプリの一覧で見る
 const MORNING_KINDS = { '起床': 'wake', '出発': 'leave', '集合場所に到着': 'meet' };
+
 function setReport_(ss, member, op) {
   const kind = { done: '買い物完了', arrived: '到着', reset: '取消', wake: '起床', leave: '出発', meet: '集合場所に到着', mreset: '朝の取消' }[op.kind];
   if (!kind) throw new Error('報告の種類が不正です');
@@ -49,7 +53,6 @@ function setReport_(ss, member, op) {
   return notices;
 }
 
-/* ========== 銀行との授受（精算の支払い・受け取り） ========== */
 // 1件＝1回のお金のやりとり。記録した側と反対の側が「確認」すると成立（＝エビデンス）。
 //   メンバーが記録 → 幹部（銀行）が確認 ／ 幹部がメンバーの分を記録 → そのメンバーが確認
 // 証拠画像（振込・PayPayの画面など）はドライブの非公開フォルダに保存し、本人と幹部だけがアプリから見られる
@@ -63,6 +66,7 @@ function bankTxSheet_(ss) {
   }
   return sh;
 }
+
 function bankEvidenceFolder_() {
   const id = PROP.getProperty('BANK_FOLDER_ID');
   let f = null;
@@ -70,20 +74,26 @@ function bankEvidenceFolder_() {
   if (!f) { f = DriveApp.createFolder('C109_銀行エビデンス（非公開）'); PROP.setProperty('BANK_FOLDER_ID', f.getId()); }
   return f;
 }
+
 // 区分（シートの値）→ 画面での種類。「先払い」は精算シートの「先払い金」行が SUMIFS で拾う
 const TX_KIND = { pay: '銀行に支払い', receive: '銀行から受け取り', prepay: '先払い' };
+
 const TX_DIR_ = { '銀行に支払い': 'pay', '銀行から受け取り': 'receive', '先払い': 'prepay' };
+
 const TX_TEXT = { pay: '→ 銀行に支払い', receive: '← 銀行から受け取り', prepay: '→ 銀行に先払い' };
+
 function txObj_(r, i) {
   return { row: i + 1, id: str_(r[0]), at: iso_(r[1]), day: str_(r[2]), name: str_(r[3]), dir: TX_DIR_[str_(r[4])] || 'pay',
     amount: Number(r[5]) || 0, method: str_(r[6]), by: str_(r[7]), hasImg: !!str_(r[8]), memo: str_(r[9]),
     confBy: str_(r[10]), confAt: iso_(r[11]), state: str_(r[12]) || '確認待ち' };
 }
+
 function getBankTx_(ss, day, me, isAdmin) {
   const sh = ss.getSheetByName(BANKTX_SHEET);
   if (!sh) return [];
   return sh.getDataRange().getValues().map(txObj_).filter((t, i) => i && t.day === day && (isAdmin || t.name === me));
 }
+
 function bankTx_(member, req) {
   const mm = memberMap_();
   const name = str_(req.name) || member;
@@ -128,6 +138,7 @@ function bankTx_(member, req) {
   }
   return { tx: rec };
 }
+
 function bankTxConfirm_(member, req) {
   const mm = memberMap_();
   const lock = LockService.getScriptLock();
@@ -156,6 +167,7 @@ function bankTxConfirm_(member, req) {
   }
   return { ok: true };
 }
+
 function bankImg_(member, req) {
   const sh = ss_().getSheetByName(BANKTX_SHEET);
   if (!sh) throw new Error('記録がありません');
@@ -165,4 +177,3 @@ function bankImg_(member, req) {
   const blob = DriveApp.getFileById(str_(r[8])).getBlob();
   return { dataUrl: 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
 }
-

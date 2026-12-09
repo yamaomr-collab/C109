@@ -68,7 +68,360 @@ const FIELD_HEADERS = {
 };
 const RESULT_KEYS = ['status', 'actualPrice', 'qty', 'transfer', 'start', 'done', 'updBy', 'updAt', 'memo', 'oshi', 'alloc'];
 
-/* ========== 入口 ========== */
+/* ========== 共通：小物（文字・数値・日時・列の記号） ========== */
+
+function firstLine_(h) { return String(h).split('\n')[0].trim(); }
+
+function colLetter_(n) {
+  let s = '';
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+
+function str_(v) { return v == null ? '' : String(v).trim(); }
+
+function num_(v) {
+  if (v === '' || v == null) return null;
+  const n = Number(v);
+  return isNaN(n) ? null : n;
+}
+
+function iso_(v) { return v instanceof Date ? v.toISOString() : ''; }
+/* ========== 共通：スプシ（日別シートの探し方・「集計」の手前まで・列の見出し・ID・アプリ用シート・タイムゾーン） ========== */
+
+function ss_() {
+  const id = PROP.getProperty('SPREADSHEET_ID');
+  if (!id) throw new Error('SPREADSHEET_ID が未設定です（setupPrototype を実行してください）');
+  return SpreadsheetApp.openById(id);
+}
+
+function daySheets_(ss) {
+  // 1〜3日目それぞれ最初の1枚だけ、日の順に
+  const byDay = {};
+  ss.getSheets().map(s => s.getName()).forEach(n => {
+    const m = n.match(DAY_SHEET_PATTERN);
+    if (m && !byDay[m[1]]) byDay[m[1]] = n;
+  });
+  return Object.keys(byDay).sort().slice(0, MAX_DAYS).map(k => byDay[k]);
+}
+
+// 配置の先頭（東・西・南）からホールを推定（ホール列が空のとき）
+function hallFromPlace_(place) {
+  const c = String(place || '').trim().charAt(0);
+  return '東西南'.indexOf(c) >= 0 && c ? c : '';
+}
+
+function isYellow_(hex) {
+  const m = String(hex || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return false;
+  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
+  // 黄色系（濃い黄色〜薄い黄色）：赤と緑が近く、青が低い
+  return r >= 200 && g >= 180 && Math.abs(r - g) <= 45 && b <= Math.min(r, g) - 30;
+}
+
+// 日別シートの終わり：アプリが使うのはこの行の上まで（下は人が作った集計の欄）。
+// A列が「行を10追加」の行（行を足すチェックボックスの行。集計のすぐ上）か、
+// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある行の、先に出てくるほう。0始まりの行番号、なければ -1
+const SUM_MARK_ = /^[<＜〈【\[]?\s*集計\s*[>＞〉】\]]?$/;
+
+const ADD_MARK_ = /^行を\d+(行)?追加$/;
+
+const isAddRow_ = row => ADD_MARK_.test(String(row[0]).normalize('NFKC').replace(/\s/g, ''));
+
+const isSumRow_ = row => row.slice(0, 3).some(v => SUM_MARK_.test(String(v).normalize('NFKC').trim()));
+
+function sumRowIdx_(values) {
+  for (let r = 1; r < values.length; r++) if (isAddRow_(values[r]) || isSumRow_(values[r])) return r;
+  return -1;
+}
+
+// 日別シートの値（見出し＋「集計」の上まで）。F があれば、集計の欄にうっかり付いたIDを消す
+function dayValues_(sh, F) {
+  const all = sh.getDataRange().getValues();
+  const end = sumRowIdx_(all);
+  if (end < 0) return all;
+  if (F && F.iid != null) {
+    const ids = [];
+    for (let r = end; r < all.length; r++) if (/^i[0-9a-z]{6,}$/.test(str_(all[r][F.iid]))) ids.push(r + 1);
+    if (ids.length) sh.getRangeList(ids.map(r => colLetter_(F.iid + 1) + r)).clearContent();
+  }
+  return all.slice(0, end);
+}
+
+function fields_(header) {
+  const first = header.map(firstLine_);
+  const find = names => {
+    names = [].concat(names);
+    for (const name of names) { const i = first.indexOf(name); if (i >= 0) return i; }
+    for (const name of names) { const i = first.findIndex(h => h.indexOf(name) === 0); if (i >= 0) return i; }
+    return null;
+  };
+  const F = {};
+  Object.keys(FIELD_HEADERS).forEach(k => { F[k] = find(FIELD_HEADERS[k]); });
+  F.m = {};
+  members_().forEach(m => { const i = first.indexOf(m); F.m[m] = i < 0 ? null : i; });
+  return F;
+}
+
+function itemKey_(place, circle, item) { return [place, circle, item].join('|'); }
+
+// 頒布物の固定ID：空欄の行に採番する（人が入力する必要はない）
+function newItemId_() { return 'i' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6); }
+
+function ensureIds_(sh, F, values) {
+  if (F.iid == null) return values;
+  const missing = [];
+  for (let r = 1; r < values.length; r++) {
+    const has = str_(values[r][F.circle]) || str_(values[r][F.item]);
+    if (has && !str_(values[r][F.iid])) missing.push(r);
+  }
+  if (!missing.length) return values;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const col = sh.getRange(2, F.iid + 1, values.length - 1, 1);
+    const cur = col.getValues();
+    missing.forEach(r => { if (!str_(cur[r - 1][0])) cur[r - 1][0] = newItemId_(); values[r][F.iid] = cur[r - 1][0]; });
+    col.setValues(cur);
+  } finally {
+    lock.releaseLock();
+  }
+  return values;
+}
+
+// 時刻の表示（HH:mm）や締め切りはコードで日本時間（Asia/Tokyo）に固定している。
+// ただし、スプシに書く日時（完了時刻・ログなど）はスプシのタイムゾーンで記録されるので、スプシが日本時間でないと時刻がずれて見える。
+// GASのプロジェクトのタイムゾーンは、ログの時刻やトリガーの表示に使われる（プロジェクトの設定で変更）
+const TZ = 'Asia/Tokyo';
+
+function tzStatus_(ss) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('tz');
+  if (hit) return JSON.parse(hit);
+  const st = { sheet: ss.getSpreadsheetTimeZone(), script: Session.getScriptTimeZone() };
+  cache.put('tz', JSON.stringify(st), 600);
+  return st;
+}
+
+// 幹部の画面に出す警告（問題がなければ空）
+function tzWarn_(ss) {
+  try {
+    const st = tzStatus_(ss);
+    const bad = [];
+    if (st.sheet !== TZ) bad.push(`スプシが ${st.sheet}（ファイル → 設定 → タイムゾーンを「(GMT+09:00) 東京」に）`);
+    if (st.script !== TZ) bad.push(`GASが ${st.script}（プロジェクトの設定 → タイムゾーンを「(GMT+09:00) 日本標準時 - 東京」に）`);
+    return bad.length ? 'タイムゾーンが日本時間ではありません：' + bad.join('／') : '';
+  } catch (e) { return ''; }
+}
+
+// みんなが事前に触るシート（日別シートなど）だけが見えるように、アプリ用のシートは作った時点で非表示にする。
+// 幹部が中身を見たいときは、スプシの「表示 → 非表示のシート」か、showAppSheets を実行
+// メンバー表（(幹)メンバー）は幹部が直接さわるので隠さない
+const APP_SHEETS = [LOG_SHEET, ORDER_SHEET, GUIDE_SHEET, POST_SHEET, HANDOVER_SHEET, BANK_SHEET, WISH_SHEET,
+  SHUTTER_SHEET, MORNING_SHEET, WALLET_SHEET, BANKTX_SHEET, REPORT_SHEET, 'お品書き取得', '振り返り'];
+
+function newSheet_(ss, name) {
+  const sh = ss.insertSheet(name);
+  try { sh.hideSheet(); } catch (e) { /* 見えるシートが他にないときは隠せない */ }
+  return sh;
+}
+
+// タブがオレンジ系のシートは、みんなが使うシートなので隠さない
+function isOrangeTab_(sh) {
+  const m = String(sh.getTabColor() || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return false;
+  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
+  return r >= 200 && g >= 80 && g <= 200 && b <= 100;
+}
+
+function hideAppSheets_(ss) {
+  APP_SHEETS.forEach(n => {
+    const sh = ss.getSheetByName(n);
+    if (sh && !sh.isSheetHidden() && !isOrangeTab_(sh)) { try { sh.hideSheet(); } catch (e) {} }
+  });
+}
+
+// 日別シートで、アプリが書き込む列（状況〜ID）を隠す。みんなが入力する列だけが見えるように
+function hideResultColumns_(ss) {
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
+    RESULT_COLS.concat(['振替先']).forEach(c => { const i = header.indexOf(c); if (i >= 0) sh.hideColumns(i + 1); });
+  });
+}
+/* ========== 共通：メンバー表（(幹)メンバー） ========== */
+
+// メンバーシート: A=名前 B=Discord ID C=チーム D=幹部（何か入っていれば幹部）
+// メンバー表のシート。「(幹)メンバー」→ 旧名「メンバー」→ 名前に「メンバー」を含む最初のシート
+function memberSheet_(ss) {
+  ss = ss || ss_();
+  return ss.getSheetByName(MEMBER_SHEET) || ss.getSheetByName('メンバー') ||
+    ss.getSheets().find(s => s.getName().indexOf('メンバー') >= 0) || null;
+}
+
+// メンバー表の新しく作るときの見出し（列は見出しの名前で探すので、順番を入れ替えても動く）
+const MEMBER_HEADER = ['名前', 'Discord ID（数字・文字列として入力）', '幹部（○を入れる）',
+  '1日目参加チーム\nN/Aならチームに属さないけど参加', '2日目参加チーム\nN/Aならチームに属さないけど参加', '3日目参加チーム\nN/Aならチームに属さないけど参加',
+  '1日目通行証', '2日目通行証', '3日目通行証'];
+
+// 見出し（1行目の1行目の文字）から列の位置を探す。0始まり。見つからなければ null
+function memberCols_(header) {
+  const h = header.map(x => firstLine_(x).normalize('NFKC'));
+  const find = re => { const i = h.findIndex(x => re.test(x)); return i >= 0 ? i : null; };
+  const byDay = re => { const o = {}; h.forEach((x, i) => { const m = x.match(re); if (m && o[m[1] + '日目'] == null) o[m[1] + '日目'] = i; }); return o; };
+  const c = {
+    name: find(/^名前/), id: find(/^Discord/i), admin: find(/^幹部/),
+    team: find(/^チーム/),                                    // 旧：全日共通のチーム
+    teamDay: byDay(/^([1-3])日目参加チーム/), passDay: byDay(/^([1-3])日目通行証/),
+  };
+  // 見出しが読めない古い表は、昔の並び（名前・ID・チーム・幹部）とみなす
+  if (c.name == null && c.id == null) return { name: 0, id: 1, team: 2, admin: 3, teamDay: {}, passDay: {} };
+  if (c.name == null) c.name = 0;
+  return c;
+}
+
+// チーム欄の「無所属」「N/A」「#N/A」「-」「なし」は、チームなし（参加はする）
+const noTeam_ = t => !t || /^(#?N\/?A|-|－|ー|なし|無し|無所属|むしょぞく)$/i.test(String(t).normalize('NFKC').trim());
+
+function memberMap_() {
+  const cache = CacheService.getScriptCache();
+  const c = cache.get('members');
+  if (c) return JSON.parse(c);
+  const sh = memberSheet_();
+  if (!sh) throw new Error('メンバー表のシート（(幹)メンバー）が見つかりません');
+  const all = sh.getDataRange().getDisplayValues();
+  const col = memberCols_(all[0] || []);
+  const at = (r, i) => (i == null ? '' : String(r[i] || '').trim());
+  const byId = {}, byName = {}, team = {}, admin = {}, names = [], teamDay = {}, passDay = {};
+  Object.keys(col.teamDay).forEach(d => { teamDay[d] = {}; });
+  Object.keys(col.passDay).forEach(d => { passDay[d] = {}; });
+  all.slice(1).forEach(r => {
+    const name = at(r, col.name), id = at(r, col.id);
+    if (!name) return;
+    if (names.indexOf(name) < 0) names.push(name);
+    if (id) { byId[id] = name; byName[name] = id; }
+    const t = at(r, col.team);
+    if (!noTeam_(t)) team[name] = t;
+    Object.keys(col.teamDay).forEach(d => { const v = at(r, col.teamDay[d]); if (!noTeam_(v)) teamDay[d][name] = v; });
+    Object.keys(col.passDay).forEach(d => { const v = at(r, col.passDay[d]); if (v) passDay[d][name] = v; });
+    const a = at(r, col.admin);
+    if (a && a.toUpperCase() !== 'FALSE') admin[name] = true;
+  });
+  const map = { byId, byName, team, teamDay, passDay, admin, names };
+  cache.put('members', JSON.stringify(map), 120);
+  return map;
+}
+
+// その日のチーム（「1日目参加チーム」などの列があればその日の列、なければ全日共通の「チーム」列）
+function teamsFor_(mm, day) {
+  const d = mm.teamDay && mm.teamDay[dayLabel_(day)];
+  if (d) return d;
+  return Object.keys(mm.teamDay || {}).length ? {} : (mm.team || {});
+}
+
+function members_() { return memberMap_().names; }
+/* ========== 共通：日別シートに行を足す（「行を10追加」の上に。書式・数式・集計の範囲も） ========== */
+
+// 最後のデータ行の下の空き行を使う。空き行は「集計」の直前に1行だけ残し（集計の数式の範囲がのびるように）、
+// 足りないぶんはその残した空き行の前に挿入する。数式（合計・必要金額など）は最後のデータ行と同じ形で入れる。
+// 戻り値：使える行の最初の行番号（1始まり）。そこから n 行が空いている
+// force：空き行があっても必ず n 行挿入する（スプシの「行を10追加」。押すたびに増える）
+function addDayRows_(sh, n, force) {
+  const all = sh.getDataRange().getValues();
+  const F = fields_(all[0]);
+  const end = sumRowIdx_(all);            // 「集計」の行（0始まり）。なければ -1
+  const limit = end < 0 ? all.length : end;
+  const has = r => [F.place, F.circle, F.item].some(c => c != null && str_(all[r][c]));
+  let lastData = 0;                       // 最後のデータ行（0始まり。0＝見出しだけ）
+  for (let r = 1; r < limit; r++) if (has(r)) lastData = r;
+  let start = lastData + 2;               // 書き始める行（1始まり）
+  if (end >= 0) {
+    const blanks = end - lastData - 1;    // データと「集計」のあいだの空き行
+    const usable = force ? 0 : Math.max(0, blanks - 1);
+    let added = 0;
+    if (n > usable) {
+      added = n - usable;
+      if (blanks >= 1) sh.insertRowsBefore(end, added);   // 残した空き行（＝集計の直前の行。1始まりで end 行目）の前に
+      else sh.insertRowsBefore(end + 1, added);           // 空き行がないときは「集計」の行の前に
+      if (force) start = blanks >= 1 ? end : end + 1;     // 挿入した行の先頭
+    }
+    extendSumRanges_(sh, lastData + 1, end + 1, end + 1 + added);
+  } else {
+    sh.insertRowsAfter(lastData + 1, n);
+  }
+  // 書式（罫線・文字・表示形式など）とプルダウン（入力規則）を、最後のデータ行からコピーする
+  if (lastData >= 1) copyRowFormat_(sh, F, lastData + 1, start, n);
+  // 数式を上の行（最後のデータ行）と同じ形で入れる。メンバー列・結果列・ID・配置・サークル名・ホールには入れない
+  if (lastData >= 1) {
+    const skip = {};
+    Object.keys(F.m).forEach(m => { if (F.m[m] != null) skip[F.m[m]] = 1; });
+    RESULT_KEYS.concat(['iid', 'place', 'circle', 'hall', 'item', 'price']).forEach(k => { if (F[k] != null) skip[F[k]] = 1; });
+    const lastCol = sh.getLastColumn();
+    const tpl = sh.getRange(lastData + 1, 1, 1, lastCol).getFormulasR1C1()[0];
+    tpl.forEach((f, i) => {
+      if (!f || skip[i]) return;
+      const rng = sh.getRange(start, i + 1, n, 1);
+      // 人が値を入れているセルがあれば、その列はさわらない
+      const cur = rng.getValues(), fs = rng.getFormulas();
+      if (cur.some((v, j) => v[0] !== '' && !fs[j][0])) return;
+      rng.setFormulasR1C1(cur.map(() => [f]));
+    });
+  }
+  return start;
+}
+
+// 行の書式をコピー：罫線・文字の大きさ・表示形式・揃え・プルダウン。
+// 背景色はコピーしない（配置の黄色＝シャッター、取り込みの青など、行ごとの意味がある色のため）。条件付き書式の範囲ものばす
+function copyRowFormat_(sh, F, tplRow, start, n) {
+  const cols = sh.getLastColumn();
+  const tpl = sh.getRange(tplRow, 1, 1, cols);
+  const dst = sh.getRange(start, 1, n, cols);
+  const bgs = dst.getBackgrounds();                        // 今の背景色はあとで戻す
+  tpl.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  tpl.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+  dst.setBackgrounds(bgs);
+  // 条件付き書式：最後のデータ行で終わっている範囲を、足した行の終わりまでのばす
+  const endRow = start + n - 1;
+  let changed = false;
+  const rules = sh.getConditionalFormatRules().map(rule => {
+    const rs = rule.getRanges();
+    const out = rs.map(r => {
+      const last = r.getLastRow();
+      if (r.getRow() <= tplRow && last >= tplRow && last < endRow) { changed = true; return sh.getRange(r.getRow(), r.getColumn(), endRow - r.getRow() + 1, r.getNumColumns()); }
+      return r;
+    });
+    return changed ? rule.copy().setRanges(out).build() : rule;
+  });
+  if (changed) sh.setConditionalFormatRules(rules);
+}
+
+// 集計の欄（終わりの行から下）の数式の範囲をのばす。
+// 例：=SUMPRODUCT(D2:D214,P2:P214) で 214 が最後のデータ行なら、行を足したあと D2:D(新しい終わりの行の1つ上) に。
+// のばすのは「最後のデータ行〜終わりの行の1つ上」で終わっている範囲だけ（ほかの範囲・1つのセルの参照はさわらない）
+//   lastRow1：足す前の最後のデータ行、oldEnd1：足す前の終わりの行、newEnd1：足したあとの終わりの行（どれも1始まり）
+function extendSumRanges_(sh, lastRow1, oldEnd1, newEnd1) {
+  const last = sh.getLastRow(), cols = sh.getLastColumn();
+  if (last < newEnd1 || lastRow1 < 2) return 0;
+  const rng = sh.getRange(newEnd1, 1, last - newEnd1 + 1, cols);
+  const fs = rng.getFormulas();
+  const to = newEnd1 - 1;
+  const re = /(\$?[A-Z]{1,3}\$?)(\d+)(\s*:\s*)(\$?[A-Z]{1,3}\$?)(\d+)/g;
+  let n = 0;
+  fs.forEach((row, i) => row.forEach((f, j) => {
+    if (!f) return;
+    // 別のシートを指す範囲（'シート名'!A1:B2）はさわらない
+    const g = f.replace(/('(?:[^']|'')*'|[^\s(),;:'!=+\-*\/&<>^]+)!(\$?[A-Z]{1,3}\$?\d+(?:\s*:\s*\$?[A-Z]{1,3}\$?\d+)?)/g, m => '\u0000' + encodeURIComponent(m) + '\u0000')
+      .replace(re, (m, c1, r1, colon, c2, r2) => {
+        const a = Number(r1), b = Number(r2);
+        if (a <= lastRow1 && b >= lastRow1 && b < oldEnd1 && b !== to) { n++; return `${c1}${r1}${colon}${c2}${to}`; }
+        return m;
+      })
+      .replace(/\u0000([^\u0000]*)\u0000/g, (m, x) => decodeURIComponent(x));
+    if (g !== f) sh.getRange(newEnd1 + i, j + 1).setFormula(g);
+  }));
+  return n;
+}
+/* ========== Webアプリ：入口（アプリからの呼び出しを振り分ける） ========== */
 
 function doGet() {
   return json_({ ok: true, msg: 'alive' });
@@ -139,8 +492,7 @@ function doPost(e) {
 function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
-
-/* ========== 認証（Discord） ========== */
+/* ========== Webアプリ：ログイン（Discord）・登録のお願いと承認 ========== */
 
 const SESSION_DAYS = 30;
 
@@ -149,6 +501,7 @@ function sessionSecret_() {
   if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); PROP.setProperty('SESSION_SECRET', s); }
   return s;
 }
+
 function sign_(payload) {
   return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(payload, sessionSecret_())).replace(/=+$/, '');
 }
@@ -198,69 +551,6 @@ function discordUser_(token) {
   return u;
 }
 
-// メンバーシート: A=名前 B=Discord ID C=チーム D=幹部（何か入っていれば幹部）
-// メンバー表のシート。「(幹)メンバー」→ 旧名「メンバー」→ 名前に「メンバー」を含む最初のシート
-function memberSheet_(ss) {
-  ss = ss || ss_();
-  return ss.getSheetByName(MEMBER_SHEET) || ss.getSheetByName('メンバー') ||
-    ss.getSheets().find(s => s.getName().indexOf('メンバー') >= 0) || null;
-}
-// メンバー表の新しく作るときの見出し（列は見出しの名前で探すので、順番を入れ替えても動く）
-const MEMBER_HEADER = ['名前', 'Discord ID（数字・文字列として入力）', '幹部（○を入れる）',
-  '1日目参加チーム\nN/Aならチームに属さないけど参加', '2日目参加チーム\nN/Aならチームに属さないけど参加', '3日目参加チーム\nN/Aならチームに属さないけど参加',
-  '1日目通行証', '2日目通行証', '3日目通行証'];
-// 見出し（1行目の1行目の文字）から列の位置を探す。0始まり。見つからなければ null
-function memberCols_(header) {
-  const h = header.map(x => firstLine_(x).normalize('NFKC'));
-  const find = re => { const i = h.findIndex(x => re.test(x)); return i >= 0 ? i : null; };
-  const byDay = re => { const o = {}; h.forEach((x, i) => { const m = x.match(re); if (m && o[m[1] + '日目'] == null) o[m[1] + '日目'] = i; }); return o; };
-  const c = {
-    name: find(/^名前/), id: find(/^Discord/i), admin: find(/^幹部/),
-    team: find(/^チーム/),                                    // 旧：全日共通のチーム
-    teamDay: byDay(/^([1-3])日目参加チーム/), passDay: byDay(/^([1-3])日目通行証/),
-  };
-  // 見出しが読めない古い表は、昔の並び（名前・ID・チーム・幹部）とみなす
-  if (c.name == null && c.id == null) return { name: 0, id: 1, team: 2, admin: 3, teamDay: {}, passDay: {} };
-  if (c.name == null) c.name = 0;
-  return c;
-}
-// チーム欄の「無所属」「N/A」「#N/A」「-」「なし」は、チームなし（参加はする）
-const noTeam_ = t => !t || /^(#?N\/?A|-|－|ー|なし|無し|無所属|むしょぞく)$/i.test(String(t).normalize('NFKC').trim());
-function memberMap_() {
-  const cache = CacheService.getScriptCache();
-  const c = cache.get('members');
-  if (c) return JSON.parse(c);
-  const sh = memberSheet_();
-  if (!sh) throw new Error('メンバー表のシート（(幹)メンバー）が見つかりません');
-  const all = sh.getDataRange().getDisplayValues();
-  const col = memberCols_(all[0] || []);
-  const at = (r, i) => (i == null ? '' : String(r[i] || '').trim());
-  const byId = {}, byName = {}, team = {}, admin = {}, names = [], teamDay = {}, passDay = {};
-  Object.keys(col.teamDay).forEach(d => { teamDay[d] = {}; });
-  Object.keys(col.passDay).forEach(d => { passDay[d] = {}; });
-  all.slice(1).forEach(r => {
-    const name = at(r, col.name), id = at(r, col.id);
-    if (!name) return;
-    if (names.indexOf(name) < 0) names.push(name);
-    if (id) { byId[id] = name; byName[name] = id; }
-    const t = at(r, col.team);
-    if (!noTeam_(t)) team[name] = t;
-    Object.keys(col.teamDay).forEach(d => { const v = at(r, col.teamDay[d]); if (!noTeam_(v)) teamDay[d][name] = v; });
-    Object.keys(col.passDay).forEach(d => { const v = at(r, col.passDay[d]); if (v) passDay[d][name] = v; });
-    const a = at(r, col.admin);
-    if (a && a.toUpperCase() !== 'FALSE') admin[name] = true;
-  });
-  const map = { byId, byName, team, teamDay, passDay, admin, names };
-  cache.put('members', JSON.stringify(map), 120);
-  return map;
-}
-// その日のチーム（「1日目参加チーム」などの列があればその日の列、なければ全日共通の「チーム」列）
-function teamsFor_(mm, day) {
-  const d = mm.teamDay && mm.teamDay[dayLabel_(day)];
-  if (d) return d;
-  return Object.keys(mm.teamDay || {}).length ? {} : (mm.team || {});
-}
-
 // 幹部用：「メンバー」シートを直したあと、2分のキャッシュを待たずに読み直す
 function reloadMembers_(member) {
   if (!memberMap_().admin[member]) throw new Error('幹部のみ操作できます');
@@ -269,10 +559,11 @@ function reloadMembers_(member) {
   return { count: mm.names.length, admins: Object.keys(mm.admin).length };
 }
 
-/* ---------- 登録のお願い（未登録の人 → 幹部がアプリで承認） ---------- */
 // 登録待ちはスクリプトプロパティ PENDING_REGS に {DiscordID: {name, wish, team, at}} で持つ
 function pendingRegs_() { try { return JSON.parse(PROP.getProperty('PENDING_REGS') || '{}'); } catch (e) { return {}; } }
+
 function savePendingRegs_(o) { PROP.setProperty('PENDING_REGS', JSON.stringify(o)); }
+
 function registerRequest_(user, req) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   let first;
@@ -292,6 +583,7 @@ function registerRequest_(user, req) {
   }
   return { requested: true };
 }
+
 // 幹部向け：登録待ちの一覧と、まだDiscord IDが入っていないメンバー名
 function regList_() {
   const p = pendingRegs_(), mm = memberMap_();
@@ -300,6 +592,7 @@ function regList_() {
     unlinked: mm.names.filter(n => !mm.byName[n]),
   };
 }
+
 // 幹部が承認：既存の名前（IDが空の行）にIDを入れる、または新しい名前で追加する。dismiss で見送り
 function approveReg_(member, req) {
   if (!memberMap_().admin[member]) throw new Error('幹部のみ操作できます');
@@ -325,105 +618,7 @@ function approveReg_(member, req) {
   sendDM_(name, `✅ C109買い物アプリに「${name}」として登録されました。アプリを開き直すと使えます。`);
   return { linked: name };
 }
-
-/* ========== 読み込み ========== */
-
-function ss_() {
-  const id = PROP.getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('SPREADSHEET_ID が未設定です（setupPrototype を実行してください）');
-  return SpreadsheetApp.openById(id);
-}
-
-function daySheets_(ss) {
-  // 1〜3日目それぞれ最初の1枚だけ、日の順に
-  const byDay = {};
-  ss.getSheets().map(s => s.getName()).forEach(n => {
-    const m = n.match(DAY_SHEET_PATTERN);
-    if (m && !byDay[m[1]]) byDay[m[1]] = n;
-  });
-  return Object.keys(byDay).sort().slice(0, MAX_DAYS).map(k => byDay[k]);
-}
-
-// 配置の先頭（東・西・南）からホールを推定（ホール列が空のとき）
-function hallFromPlace_(place) {
-  const c = String(place || '').trim().charAt(0);
-  return '東西南'.indexOf(c) >= 0 && c ? c : '';
-}
-function isYellow_(hex) {
-  const m = String(hex || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-  if (!m) return false;
-  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
-  // 黄色系（濃い黄色〜薄い黄色）：赤と緑が近く、青が低い
-  return r >= 200 && g >= 180 && Math.abs(r - g) <= 45 && b <= Math.min(r, g) - 30;
-}
-
-function firstLine_(h) { return String(h).split('\n')[0].trim(); }
-
-// 日別シートの終わり：アプリが使うのはこの行の上まで（下は人が作った集計の欄）。
-// A列が「行を10追加」の行（行を足すチェックボックスの行。集計のすぐ上）か、
-// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある行の、先に出てくるほう。0始まりの行番号、なければ -1
-const SUM_MARK_ = /^[<＜〈【\[]?\s*集計\s*[>＞〉】\]]?$/;
-const ADD_MARK_ = /^行を\d+(行)?追加$/;
-const isAddRow_ = row => ADD_MARK_.test(String(row[0]).normalize('NFKC').replace(/\s/g, ''));
-const isSumRow_ = row => row.slice(0, 3).some(v => SUM_MARK_.test(String(v).normalize('NFKC').trim()));
-function sumRowIdx_(values) {
-  for (let r = 1; r < values.length; r++) if (isAddRow_(values[r]) || isSumRow_(values[r])) return r;
-  return -1;
-}
-// 日別シートの値（見出し＋「集計」の上まで）。F があれば、集計の欄にうっかり付いたIDを消す
-function dayValues_(sh, F) {
-  const all = sh.getDataRange().getValues();
-  const end = sumRowIdx_(all);
-  if (end < 0) return all;
-  if (F && F.iid != null) {
-    const ids = [];
-    for (let r = end; r < all.length; r++) if (/^i[0-9a-z]{6,}$/.test(str_(all[r][F.iid]))) ids.push(r + 1);
-    if (ids.length) sh.getRangeList(ids.map(r => colLetter_(F.iid + 1) + r)).clearContent();
-  }
-  return all.slice(0, end);
-}
-
-function members_() { return memberMap_().names; }
-
-function fields_(header) {
-  const first = header.map(firstLine_);
-  const find = names => {
-    names = [].concat(names);
-    for (const name of names) { const i = first.indexOf(name); if (i >= 0) return i; }
-    for (const name of names) { const i = first.findIndex(h => h.indexOf(name) === 0); if (i >= 0) return i; }
-    return null;
-  };
-  const F = {};
-  Object.keys(FIELD_HEADERS).forEach(k => { F[k] = find(FIELD_HEADERS[k]); });
-  F.m = {};
-  members_().forEach(m => { const i = first.indexOf(m); F.m[m] = i < 0 ? null : i; });
-  return F;
-}
-
-function itemKey_(place, circle, item) { return [place, circle, item].join('|'); }
-
-// 頒布物の固定ID：空欄の行に採番する（人が入力する必要はない）
-function newItemId_() { return 'i' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6); }
-function ensureIds_(sh, F, values) {
-  if (F.iid == null) return values;
-  const missing = [];
-  for (let r = 1; r < values.length; r++) {
-    const has = str_(values[r][F.circle]) || str_(values[r][F.item]);
-    if (has && !str_(values[r][F.iid])) missing.push(r);
-  }
-  if (!missing.length) return values;
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const col = sh.getRange(2, F.iid + 1, values.length - 1, 1);
-    const cur = col.getValues();
-    missing.forEach(r => { if (!str_(cur[r - 1][0])) cur[r - 1][0] = newItemId_(); values[r][F.iid] = cur[r - 1][0]; });
-    col.setValues(cur);
-  } finally {
-    lock.releaseLock();
-  }
-  return values;
-}
+/* ========== Webアプリ：読み込み（同期・イマココ・購入先リンク） ========== */
 
 function getState_(day, me) {
   const ss = ss_();
@@ -497,6 +692,7 @@ function stateReply_(me, req) {
   }
   return Object.assign({ ok: true, me }, st, { hash, serverTime });
 }
+
 function stateHash_(o) {
   const d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(o), Utilities.Charset.UTF_8);
   return Utilities.base64EncodeWebSafe(d).replace(/=+$/, '');
@@ -516,24 +712,24 @@ function recentLog_(ss, n) {
 // 当日ログが数千行になっても毎回の同期で読み直さないよう、日ごとの索引（スクリプトのプロパティ）を使う。
 // 索引は操作を記録するたび（applyOps_）に更新。索引がないとき（GAS更新直後など）だけ、ログを後ろから読んで作り直す
 const LATEST_OPS = ['done', 'partial', 'soldout', 'skip'];
+
 // スプシを切り替えたとき（試作→本番）に前の索引を使わないよう、スプシのIDも鍵に入れる
 const latestKey_ = day => 'LATEST|' + (PROP.getProperty('SPREADSHEET_ID') || '') + '|' + day;
-// 索引をすべて消す（当日ログを手で直したとき・スプシを切り替えたとき。次の同期で作り直される）
-function resetLatest() {
-  Object.keys(PROP.getProperties()).filter(k => k.indexOf('LATEST|') === 0).forEach(k => PROP.deleteProperty(k));
-  Logger.log('「最後に買ったサークル」の索引を消しました（次の同期でログから作り直します）');
-}
+
 function readLatest_(day) {
   const raw = PROP.getProperty(latestKey_(day));
   if (raw == null) return null;
   try { return JSON.parse(raw) || {}; } catch (e) { return null; }
 }
+
 function saveLatest_(day, idx) {
   try { PROP.setProperty(latestKey_(day), JSON.stringify(idx)); } catch (e) { /* 保存できなくてもログから作り直せる */ }
 }
+
 function latestEntry_(r) {
   return { at: iso_(r[0]), label: str_(r[4]), text: str_(r[6]), hall: str_(r[10]), place: str_(r[11]) };
 }
+
 // 当日ログを後ろから3,000行ずつ読み、その日の各メンバーの最後の完了を集める（全員そろうか先頭まで）
 function scanLatest_(ss, day) {
   const sh = ss.getSheetByName(LOG_SHEET);
@@ -556,6 +752,7 @@ function scanLatest_(ss, day) {
   }
   return found;
 }
+
 function latestByMember_(ss, day, teams) {
   let found = readLatest_(day);
   if (!found) {
@@ -569,8 +766,6 @@ function latestByMember_(ss, day, teams) {
   return members_().map(m => Object.assign({ member: m, team: teams[m] || '' }, found[m] || { at: '' }))
     .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 }
-
-/* ========== 購入先リンク ========== */
 
 // 配置・サークル名・頒布物・備考のセルに付いたハイパーリンク（リンク挿入・HYPERLINK関数・URLの直書き）を集める
 function readLinks_(sh, F, nRows, day) {
@@ -606,267 +801,7 @@ function readLinks_(sh, F, nRows, day) {
   try { cache.put(key, JSON.stringify(out), 120); } catch (e) {}
   return out;
 }
-
-/* ========== 戦利品の受け渡し ========== */
-
-// 受け渡しシート: 日 / 行 / サークル / 依頼者 / 購入者 / 渡した時刻 / 記録者
-function getHandover_(ss, day) {
-  const sh = ss.getSheetByName(HANDOVER_SHEET);
-  const out = {};
-  if (!sh) return out;
-  sh.getDataRange().getValues().slice(1).forEach(r => {
-    if (r[0] === day && r[5]) {
-      const rec = { at: iso_(r[5]), by: str_(r[6]) };
-      out[r[1] + '|' + r[3]] = rec;
-      if (r[7]) out[str_(r[7]) + '|' + r[3]] = rec;
-    }
-  });
-  return out;
-}
-
-function setHandover_(ss, member, op) {
-  let sh = ss.getSheetByName(HANDOVER_SHEET);
-  if (!sh) {
-    sh = newSheet_(ss, HANDOVER_SHEET);
-    sh.getRange(1, 1, 1, 8).setValues([['日', '行', 'サークル', '依頼者', '購入者', '渡した時刻', '記録者', 'ID']]).setFontWeight('bold');
-  }
-  if (!str_(sh.getRange(1, 8).getValue())) sh.getRange(1, 8).setValue('ID').setFontWeight('bold');
-  const vals = sh.getRange(1, 1, sh.getLastRow(), 8).getValues();
-  let idx = -1;
-  for (let i = 1; i < vals.length; i++) {
-    if (vals[i][0] !== op.day || vals[i][3] !== op.to) continue;
-    const sameId = op.iid && str_(vals[i][7]) === String(op.iid);
-    const sameRow = !str_(vals[i][7]) && Number(vals[i][1]) === Number(op.row);
-    if (sameId || sameRow) { idx = i; break; }
-  }
-  const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member, String(op.iid || '')];
-  if (idx > 0) sh.getRange(idx + 1, 1, 1, 8).setValues([rowVals]);
-  else if (op.done) sh.appendRow(rowVals);
-}
-
-/* ========== シャッター抽出 ========== */
-// 抽出シート: 日 / ホール列 / 並ぶ人 / 前後 / 初手 / 整列時刻 / 放出時刻 / 記録者（1行＝1人。同じ列に複数人なら行を増やす）
-
-function shutterSheet_(ss) {
-  let sh = ss.getSheetByName(SHUTTER_SHEET);
-  if (!sh) {
-    sh = newSheet_(ss, SHUTTER_SHEET);
-    sh.getRange(1, 1, 1, SHUTTER_HEADER.length).setValues([SHUTTER_HEADER]).setFontWeight('bold').setBackground('#fff2cc');
-    const rows = [];
-    daySheets_(ss).forEach(d => SHUTTER_LINES.forEach(l => rows.push([d, l, '', '', '', '', '', ''])));
-    if (rows.length) sh.getRange(2, 1, rows.length, SHUTTER_HEADER.length).setValues(rows);
-    sh.getRange(2, 6, Math.max(rows.length, 1), 2).setNumberFormat('HH:mm');
-    sh.setFrozenRows(1);
-    sh.setColumnWidth(5, 220);
-  }
-  return sh;
-}
-
-function getShutter_(ss, day) {
-  const sh = ss.getSheetByName(SHUTTER_SHEET);
-  if (!sh) return [];
-  return sh.getDataRange().getValues().slice(1).filter(r => r[0] === day && str_(r[1])).map(r => ({
-    line: str_(r[1]), person: str_(r[2]), pos: str_(r[3]), first: str_(r[4]), linedAt: iso_(r[5]), releasedAt: iso_(r[6]), by: str_(r[7]),
-  }));
-}
-
-// kind: lined（定位置に並んだ） / released（放出された） / reset（取り消し）
-function setShutter_(ss, member, op) {
-  const sh = shutterSheet_(ss);
-  const vals = sh.getDataRange().getValues();
-  const at = op.at ? new Date(op.at) : new Date();
-  const isAdmin = !!memberMap_().admin[member];
-  const rows = [];
-  for (let i = 1; i < vals.length; i++) if (vals[i][0] === op.day && str_(vals[i][1]) === op.line) rows.push(i);
-  if (!rows.length) throw new Error('抽出シートにその列がありません: ' + op.line);
-  const people = rows.map(i => str_(vals[i][2])).filter(Boolean);
-  if (!isAdmin && people.indexOf(member) < 0) throw new Error(`${op.line} の担当ではありません`);
-  const hm = Utilities.formatDate(at, 'Asia/Tokyo', 'HH:mm');
-  const notices = [];
-  if (op.kind === 'lined') {
-    rows.filter(i => str_(vals[i][2]) === member || (isAdmin && !people.length)).forEach(i => sh.getRange(i + 1, 6, 1, 3).setValues([[at, vals[i][6], member]]));
-    const pos = rows.map(i => vals[i]).filter(r => str_(r[2]) === member).map(r => str_(r[3])).join('');
-    notices.push({ kind: 'channel', text: `🚪 ${member}：${op.line}${pos ? '（' + pos + '）' : ''} に定位置OK（${hm}）` });
-  } else if (op.kind === 'released') {
-    if (rows.some(i => vals[i][6] instanceof Date)) return []; // 先に誰かが報告済み
-    rows.forEach(i => sh.getRange(i + 1, 7, 1, 2).setValues([[at, member]]));
-    const firsts = [...new Set(rows.map(i => str_(vals[i][4])).filter(Boolean))].join('／');
-    notices.push({ kind: 'channel', mention: people.filter(p => p !== member),
-      text: `🚀 ${op.line} 放出！ ${hm}（報告：${member}）${firsts ? '\n初手：' + firsts : ''}` });
-  } else if (op.kind === 'reset') {
-    if (!isAdmin) throw new Error('取り消しは幹部のみできます');
-    rows.forEach(i => sh.getRange(i + 1, 6, 1, 3).setValues([['', '', member]]));
-  } else {
-    throw new Error('不明な操作です');
-  }
-  return notices;
-}
-
-/* ========== 欲しい！リクエスト ========== */
-// リクエストシート: ID / 日 / 行 / サークル / 頒布物 / 依頼者 / 数 / メモ / 状態 / 処理者 / 申請時刻 / 処理時刻 / 理由
-const WISH_HEADER = ['ID', '日', '行', 'サークル', '頒布物', '依頼者', '数', 'メモ', '状態', '処理者', '申請時刻', '処理時刻', '理由'];
-
-function wishSheet_(ss) {
-  let sh = ss.getSheetByName(WISH_SHEET);
-  if (!sh) { sh = newSheet_(ss, WISH_SHEET); sh.getRange(1, 1, 1, WISH_HEADER.length).setValues([WISH_HEADER]).setFontWeight('bold'); sh.setFrozenRows(1); }
-  return sh;
-}
-
-// 日別シート名（例「1日目_29日(火)」）から、その日の前日の締め切り時刻を返す
-function wishDeadline_(day) {
-  const m = String(day).match(/_(\d{1,2})日/);
-  if (!m) return null;
-  const t = (PROP.getProperty('WISH_DEADLINE_TIME') || WISH_DEADLINE_TIME).match(/^(\d{1,2}):(\d{2})$/) || ['', '21', '00'];
-  const pad = n => String(n).padStart(2, '0');
-  const d = new Date(`${EVENT_YEAR}-${pad(EVENT_MONTH)}-${pad(m[1])}T${pad(t[1])}:${t[2]}:00+09:00`);
-  d.setTime(d.getTime() - 86400000); // 前日
-  return d;
-}
-
-function getWishes_(ss, day) {
-  const sh = ss.getSheetByName(WISH_SHEET);
-  if (!sh) return [];
-  return sh.getDataRange().getValues().slice(1).filter(r => r[1] === day).map(r => ({
-    id: str_(r[0]), row: Number(r[2]), circle: str_(r[3]), item: str_(r[4]), member: str_(r[5]), qty: Number(r[6]) || 1,
-    memo: str_(r[7]), status: str_(r[8]) || '申請中', by: str_(r[9]), at: iso_(r[10]), doneAt: iso_(r[11]), reason: str_(r[12]),
-  }));
-}
-
-// 欲しい！：締め切りまでなら、日別シートの自分の希望数をその場で書き換える（承認なし）。0で取り消し
-function addWish_(member, req) {
-  const dl = wishDeadline_(req.day);
-  if (dl && Date.now() > dl.getTime()) {
-    throw new Error(`受付は ${Utilities.formatDate(dl, 'Asia/Tokyo', 'M/d HH:mm')} で締め切りました`);
-  }
-  const qty = Math.max(0, Math.min(20, Math.round(Number(req.qty))));
-  if (isNaN(qty)) throw new Error('数が正しくありません');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  let label, owner, old;
-  try {
-    const ss = ss_();
-    const ctx = dayCtx_(ss, {}, req.day);
-    const v = readRow_(ctx, req);
-    const col = ctx.F.m[member];
-    if (col == null) throw new Error(`${member} さんの希望数の列がありません（幹部に addMember を頼んでください）`);
-    old = Number(v[col]) || 0;
-    if (old === qty) return { qty, old, unchanged: true };
-    ctx.sh.getRange(Number(req.row), col + 1).setValue(qty || '');
-    label = `${str_(v[ctx.F.place])} ${str_(v[ctx.F.circle])}「${str_(v[ctx.F.item])}」`;
-    owner = str_(v[ctx.F.transfer]) || str_(v[ctx.F.buyer]);
-    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const now = new Date();
-    wishSheet_(ss).appendRow([id, req.day, Number(req.row), str_(v[ctx.F.circle]), str_(v[ctx.F.item]), member, qty, String(req.memo || ''), '反映', member, now, now, `${old}→${qty}`]);
-  } finally {
-    lock.releaseLock();
-  }
-  const text = qty === 0
-    ? `🙅 ${member} さんが ${label} の依頼を取り消しました（${old} → 0）`
-    : `🙋 ${member} さん：${label} の希望数 ${old} → ${qty}${req.memo ? '\nメモ：' + req.memo : ''}`;
-  sendChannel_({ text, mention: owner && owner !== member ? [owner] : [] });
-  return { qty, old };
-}
-
-// 幹部が承認すると、日別シートの依頼者の希望数に足す
-function decideWish_(member, req) {
-  if (!memberMap_().admin[member]) throw new Error('承認・却下は幹部のみできます');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  let w;
-  try {
-    const ss = ss_();
-    const sh = wishSheet_(ss);
-    const vals = sh.getDataRange().getValues();
-    const i = vals.findIndex((r, k) => k > 0 && str_(r[0]) === String(req.id));
-    if (i < 0) throw new Error('リクエストが見つかりません');
-    w = vals[i];
-    if (str_(w[8]) && str_(w[8]) !== '申請中') throw new Error(`すでに「${str_(w[8])}」になっています`);
-    if (req.approve) {
-      const ctx = dayCtx_(ss, {}, w[1]);
-      const v = readRow_(ctx, { row: w[2], circle: w[3] });
-      const col = ctx.F.m[str_(w[5])];
-      if (col == null) throw new Error(`${w[5]} さんの希望数の列がありません（addMember で追加してください）`);
-      const cur = Number(v[col]) || 0;
-      ctx.sh.getRange(Number(w[2]), col + 1).setValue(cur + Number(w[6]));
-    }
-    sh.getRange(i + 1, 9, 1, 5).setValues([[req.approve ? '承認' : '却下', member, w[10], new Date(), String(req.reason || '')]]);
-    try { CacheService.getScriptCache().remove('links_' + w[1]); } catch (e) {}
-  } finally {
-    lock.releaseLock();
-  }
-  const text = req.approve
-    ? `✅ 欲しい！リクエストが承認されました：${w[3]}「${w[4]}」×${w[6]}（${member}）`
-    : `🙅 欲しい！リクエストは見送りになりました：${w[3]}「${w[4]}」×${w[6]}（${member}）${req.reason ? '\n理由：' + req.reason : ''}`;
-  if (!sendDM_(str_(w[5]), text)) sendChannel_({ text, mention: [str_(w[5])] });
-  return { decided: true };
-}
-
-/* ========== 銀行（朝の所持金確認） ========== */
-
-// 銀行シート: 日 / 名前 / 必要額 / 上乗せ / 合計 / 確認時刻
-function getBank_(ss, day) {
-  const sh = ss.getSheetByName(BANK_SHEET);
-  const out = {};
-  if (!sh) return out;
-  sh.getDataRange().getValues().slice(1).forEach(r => {
-    if (r[0] === day) out[str_(r[1])] = { need: Number(r[2]) || 0, total: Number(r[4]) || 0, at: iso_(r[5]) };
-  });
-  return out;
-}
-
-function bankCheck_(member, req) {
-  const ss = ss_();
-  let sh = ss.getSheetByName(BANK_SHEET);
-  if (!sh) {
-    sh = newSheet_(ss, BANK_SHEET);
-    sh.getRange(1, 1, 1, 6).setValues([['日', '名前', '必要額', '上乗せ', '合計', '確認時刻']]).setFontWeight('bold');
-  }
-  const day = String(req.day || '');
-  if (daySheets_(ss).indexOf(day) < 0) throw new Error('日付が不正です');
-  const need = Math.max(0, Math.round(Number(req.need) || 0));
-  const total = need + BANK_BUFFER;
-  const now = new Date();
-  const vals = sh.getDataRange().getValues();
-  let idx = -1;
-  for (let i = 1; i < vals.length; i++) if (vals[i][0] === day && vals[i][1] === member) { idx = i; break; }
-  const row = [day, member, need, BANK_BUFFER, total, now];
-  if (idx > 0) sh.getRange(idx + 1, 1, 1, 6).setValues([row]); else sh.appendRow(row);
-  // 幹部に通知（BotがあればDM、なければチャンネルで幹部をメンション）
-  const mm = memberMap_();
-  const admins = Object.keys(mm.admin).filter(a => a !== member);
-  const text = `💰 ${member} さんが朝の所持金を確認しました（${day}）\n必要額 ¥${need.toLocaleString()} ＋ ¥${BANK_BUFFER.toLocaleString()} ＝ ¥${total.toLocaleString()}`;
-  const viaDM = admins.filter(a => sendDM_(a, text));
-  const rest = admins.filter(a => viaDM.indexOf(a) < 0);
-  if (rest.length || !admins.length) sendChannel_({ text, mention: rest });
-  return { at: now.toISOString(), total };
-}
-
-/* ========== 個人の並び順 ========== */
-
-function getOrder_(ss, me, day) {
-  const sh = ss.getSheetByName(ORDER_SHEET);
-  if (!sh) return [];
-  const vals = sh.getDataRange().getValues();
-  for (let i = 1; i < vals.length; i++) {
-    if (vals[i][0] === me && vals[i][1] === day) {
-      try { return JSON.parse(vals[i][2] || '[]'); } catch (e) { return []; }
-    }
-  }
-  return [];
-}
-
-function saveOrder_(ss, me, day, keys) {
-  let sh = ss.getSheetByName(ORDER_SHEET);
-  if (!sh) { sh = newSheet_(ss, ORDER_SHEET); sh.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]); }
-  const vals = sh.getDataRange().getValues();
-  const rowVals = [me, day, JSON.stringify(keys || []), new Date()];
-  for (let i = 1; i < vals.length; i++) {
-    if (vals[i][0] === me && vals[i][1] === day) { sh.getRange(i + 1, 1, 1, 4).setValues([rowVals]); return; }
-  }
-  sh.appendRow(rowVals);
-}
-
-/* ========== 書き込み ========== */
+/* ========== Webアプリ：書き込み（状況・価格・数量・移行など） ========== */
 
 function applyOps_(member, ops) {
   const lock = LockService.getScriptLock();
@@ -1168,8 +1103,260 @@ function prevDoneMinutes_(logSh, member, day, at) {
   if (e && e.at) { const t = new Date(e.at); if (t < at) return Math.round((at - t) / 60000); }
   return null;
 }
+/* ========== Webアプリ：受け渡し・シャッター抽出・欲しい！リクエスト ========== */
 
-/* ========== お品書き画像 ========== */
+// 受け渡しシート: 日 / 行 / サークル / 依頼者 / 購入者 / 渡した時刻 / 記録者
+function getHandover_(ss, day) {
+  const sh = ss.getSheetByName(HANDOVER_SHEET);
+  const out = {};
+  if (!sh) return out;
+  sh.getDataRange().getValues().slice(1).forEach(r => {
+    if (r[0] === day && r[5]) {
+      const rec = { at: iso_(r[5]), by: str_(r[6]) };
+      out[r[1] + '|' + r[3]] = rec;
+      if (r[7]) out[str_(r[7]) + '|' + r[3]] = rec;
+    }
+  });
+  return out;
+}
+
+function setHandover_(ss, member, op) {
+  let sh = ss.getSheetByName(HANDOVER_SHEET);
+  if (!sh) {
+    sh = newSheet_(ss, HANDOVER_SHEET);
+    sh.getRange(1, 1, 1, 8).setValues([['日', '行', 'サークル', '依頼者', '購入者', '渡した時刻', '記録者', 'ID']]).setFontWeight('bold');
+  }
+  if (!str_(sh.getRange(1, 8).getValue())) sh.getRange(1, 8).setValue('ID').setFontWeight('bold');
+  const vals = sh.getRange(1, 1, sh.getLastRow(), 8).getValues();
+  let idx = -1;
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i][0] !== op.day || vals[i][3] !== op.to) continue;
+    const sameId = op.iid && str_(vals[i][7]) === String(op.iid);
+    const sameRow = !str_(vals[i][7]) && Number(vals[i][1]) === Number(op.row);
+    if (sameId || sameRow) { idx = i; break; }
+  }
+  const rowVals = [op.day, Number(op.row), String(op.circle || ''), op.to, String(op.giver || ''), op.done ? new Date(op.at || Date.now()) : '', member, String(op.iid || '')];
+  if (idx > 0) sh.getRange(idx + 1, 1, 1, 8).setValues([rowVals]);
+  else if (op.done) sh.appendRow(rowVals);
+}
+
+// 抽出シート: 日 / ホール列 / 並ぶ人 / 前後 / 初手 / 整列時刻 / 放出時刻 / 記録者（1行＝1人。同じ列に複数人なら行を増やす）
+
+function shutterSheet_(ss) {
+  let sh = ss.getSheetByName(SHUTTER_SHEET);
+  if (!sh) {
+    sh = newSheet_(ss, SHUTTER_SHEET);
+    sh.getRange(1, 1, 1, SHUTTER_HEADER.length).setValues([SHUTTER_HEADER]).setFontWeight('bold').setBackground('#fff2cc');
+    const rows = [];
+    daySheets_(ss).forEach(d => SHUTTER_LINES.forEach(l => rows.push([d, l, '', '', '', '', '', ''])));
+    if (rows.length) sh.getRange(2, 1, rows.length, SHUTTER_HEADER.length).setValues(rows);
+    sh.getRange(2, 6, Math.max(rows.length, 1), 2).setNumberFormat('HH:mm');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(5, 220);
+  }
+  return sh;
+}
+
+function getShutter_(ss, day) {
+  const sh = ss.getSheetByName(SHUTTER_SHEET);
+  if (!sh) return [];
+  return sh.getDataRange().getValues().slice(1).filter(r => r[0] === day && str_(r[1])).map(r => ({
+    line: str_(r[1]), person: str_(r[2]), pos: str_(r[3]), first: str_(r[4]), linedAt: iso_(r[5]), releasedAt: iso_(r[6]), by: str_(r[7]),
+  }));
+}
+
+// kind: lined（定位置に並んだ） / released（放出された） / reset（取り消し）
+function setShutter_(ss, member, op) {
+  const sh = shutterSheet_(ss);
+  const vals = sh.getDataRange().getValues();
+  const at = op.at ? new Date(op.at) : new Date();
+  const isAdmin = !!memberMap_().admin[member];
+  const rows = [];
+  for (let i = 1; i < vals.length; i++) if (vals[i][0] === op.day && str_(vals[i][1]) === op.line) rows.push(i);
+  if (!rows.length) throw new Error('抽出シートにその列がありません: ' + op.line);
+  const people = rows.map(i => str_(vals[i][2])).filter(Boolean);
+  if (!isAdmin && people.indexOf(member) < 0) throw new Error(`${op.line} の担当ではありません`);
+  const hm = Utilities.formatDate(at, 'Asia/Tokyo', 'HH:mm');
+  const notices = [];
+  if (op.kind === 'lined') {
+    rows.filter(i => str_(vals[i][2]) === member || (isAdmin && !people.length)).forEach(i => sh.getRange(i + 1, 6, 1, 3).setValues([[at, vals[i][6], member]]));
+    const pos = rows.map(i => vals[i]).filter(r => str_(r[2]) === member).map(r => str_(r[3])).join('');
+    notices.push({ kind: 'channel', text: `🚪 ${member}：${op.line}${pos ? '（' + pos + '）' : ''} に定位置OK（${hm}）` });
+  } else if (op.kind === 'released') {
+    if (rows.some(i => vals[i][6] instanceof Date)) return []; // 先に誰かが報告済み
+    rows.forEach(i => sh.getRange(i + 1, 7, 1, 2).setValues([[at, member]]));
+    const firsts = [...new Set(rows.map(i => str_(vals[i][4])).filter(Boolean))].join('／');
+    notices.push({ kind: 'channel', mention: people.filter(p => p !== member),
+      text: `🚀 ${op.line} 放出！ ${hm}（報告：${member}）${firsts ? '\n初手：' + firsts : ''}` });
+  } else if (op.kind === 'reset') {
+    if (!isAdmin) throw new Error('取り消しは幹部のみできます');
+    rows.forEach(i => sh.getRange(i + 1, 6, 1, 3).setValues([['', '', member]]));
+  } else {
+    throw new Error('不明な操作です');
+  }
+  return notices;
+}
+
+// リクエストシート: ID / 日 / 行 / サークル / 頒布物 / 依頼者 / 数 / メモ / 状態 / 処理者 / 申請時刻 / 処理時刻 / 理由
+const WISH_HEADER = ['ID', '日', '行', 'サークル', '頒布物', '依頼者', '数', 'メモ', '状態', '処理者', '申請時刻', '処理時刻', '理由'];
+
+function wishSheet_(ss) {
+  let sh = ss.getSheetByName(WISH_SHEET);
+  if (!sh) { sh = newSheet_(ss, WISH_SHEET); sh.getRange(1, 1, 1, WISH_HEADER.length).setValues([WISH_HEADER]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  return sh;
+}
+
+// 日別シート名（例「1日目_29日(火)」）から、その日の前日の締め切り時刻を返す
+function wishDeadline_(day) {
+  const m = String(day).match(/_(\d{1,2})日/);
+  if (!m) return null;
+  const t = (PROP.getProperty('WISH_DEADLINE_TIME') || WISH_DEADLINE_TIME).match(/^(\d{1,2}):(\d{2})$/) || ['', '21', '00'];
+  const pad = n => String(n).padStart(2, '0');
+  const d = new Date(`${EVENT_YEAR}-${pad(EVENT_MONTH)}-${pad(m[1])}T${pad(t[1])}:${t[2]}:00+09:00`);
+  d.setTime(d.getTime() - 86400000); // 前日
+  return d;
+}
+
+function getWishes_(ss, day) {
+  const sh = ss.getSheetByName(WISH_SHEET);
+  if (!sh) return [];
+  return sh.getDataRange().getValues().slice(1).filter(r => r[1] === day).map(r => ({
+    id: str_(r[0]), row: Number(r[2]), circle: str_(r[3]), item: str_(r[4]), member: str_(r[5]), qty: Number(r[6]) || 1,
+    memo: str_(r[7]), status: str_(r[8]) || '申請中', by: str_(r[9]), at: iso_(r[10]), doneAt: iso_(r[11]), reason: str_(r[12]),
+  }));
+}
+
+// 欲しい！：締め切りまでなら、日別シートの自分の希望数をその場で書き換える（承認なし）。0で取り消し
+function addWish_(member, req) {
+  const dl = wishDeadline_(req.day);
+  if (dl && Date.now() > dl.getTime()) {
+    throw new Error(`受付は ${Utilities.formatDate(dl, 'Asia/Tokyo', 'M/d HH:mm')} で締め切りました`);
+  }
+  const qty = Math.max(0, Math.min(20, Math.round(Number(req.qty))));
+  if (isNaN(qty)) throw new Error('数が正しくありません');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let label, owner, old;
+  try {
+    const ss = ss_();
+    const ctx = dayCtx_(ss, {}, req.day);
+    const v = readRow_(ctx, req);
+    const col = ctx.F.m[member];
+    if (col == null) throw new Error(`${member} さんの希望数の列がありません（幹部に addMember を頼んでください）`);
+    old = Number(v[col]) || 0;
+    if (old === qty) return { qty, old, unchanged: true };
+    ctx.sh.getRange(Number(req.row), col + 1).setValue(qty || '');
+    label = `${str_(v[ctx.F.place])} ${str_(v[ctx.F.circle])}「${str_(v[ctx.F.item])}」`;
+    owner = str_(v[ctx.F.transfer]) || str_(v[ctx.F.buyer]);
+    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const now = new Date();
+    wishSheet_(ss).appendRow([id, req.day, Number(req.row), str_(v[ctx.F.circle]), str_(v[ctx.F.item]), member, qty, String(req.memo || ''), '反映', member, now, now, `${old}→${qty}`]);
+  } finally {
+    lock.releaseLock();
+  }
+  const text = qty === 0
+    ? `🙅 ${member} さんが ${label} の依頼を取り消しました（${old} → 0）`
+    : `🙋 ${member} さん：${label} の希望数 ${old} → ${qty}${req.memo ? '\nメモ：' + req.memo : ''}`;
+  sendChannel_({ text, mention: owner && owner !== member ? [owner] : [] });
+  return { qty, old };
+}
+
+// 幹部が承認すると、日別シートの依頼者の希望数に足す
+function decideWish_(member, req) {
+  if (!memberMap_().admin[member]) throw new Error('承認・却下は幹部のみできます');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let w;
+  try {
+    const ss = ss_();
+    const sh = wishSheet_(ss);
+    const vals = sh.getDataRange().getValues();
+    const i = vals.findIndex((r, k) => k > 0 && str_(r[0]) === String(req.id));
+    if (i < 0) throw new Error('リクエストが見つかりません');
+    w = vals[i];
+    if (str_(w[8]) && str_(w[8]) !== '申請中') throw new Error(`すでに「${str_(w[8])}」になっています`);
+    if (req.approve) {
+      const ctx = dayCtx_(ss, {}, w[1]);
+      const v = readRow_(ctx, { row: w[2], circle: w[3] });
+      const col = ctx.F.m[str_(w[5])];
+      if (col == null) throw new Error(`${w[5]} さんの希望数の列がありません（addMember で追加してください）`);
+      const cur = Number(v[col]) || 0;
+      ctx.sh.getRange(Number(w[2]), col + 1).setValue(cur + Number(w[6]));
+    }
+    sh.getRange(i + 1, 9, 1, 5).setValues([[req.approve ? '承認' : '却下', member, w[10], new Date(), String(req.reason || '')]]);
+    try { CacheService.getScriptCache().remove('links_' + w[1]); } catch (e) {}
+  } finally {
+    lock.releaseLock();
+  }
+  const text = req.approve
+    ? `✅ 欲しい！リクエストが承認されました：${w[3]}「${w[4]}」×${w[6]}（${member}）`
+    : `🙅 欲しい！リクエストは見送りになりました：${w[3]}「${w[4]}」×${w[6]}（${member}）${req.reason ? '\n理由：' + req.reason : ''}`;
+  if (!sendDM_(str_(w[5]), text)) sendChannel_({ text, mention: [str_(w[5])] });
+  return { decided: true };
+}
+/* ========== Webアプリ：銀行（朝の所持金）・個人の並び順 ========== */
+
+// 銀行シート: 日 / 名前 / 必要額 / 上乗せ / 合計 / 確認時刻
+function getBank_(ss, day) {
+  const sh = ss.getSheetByName(BANK_SHEET);
+  const out = {};
+  if (!sh) return out;
+  sh.getDataRange().getValues().slice(1).forEach(r => {
+    if (r[0] === day) out[str_(r[1])] = { need: Number(r[2]) || 0, total: Number(r[4]) || 0, at: iso_(r[5]) };
+  });
+  return out;
+}
+
+function bankCheck_(member, req) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(BANK_SHEET);
+  if (!sh) {
+    sh = newSheet_(ss, BANK_SHEET);
+    sh.getRange(1, 1, 1, 6).setValues([['日', '名前', '必要額', '上乗せ', '合計', '確認時刻']]).setFontWeight('bold');
+  }
+  const day = String(req.day || '');
+  if (daySheets_(ss).indexOf(day) < 0) throw new Error('日付が不正です');
+  const need = Math.max(0, Math.round(Number(req.need) || 0));
+  const total = need + BANK_BUFFER;
+  const now = new Date();
+  const vals = sh.getDataRange().getValues();
+  let idx = -1;
+  for (let i = 1; i < vals.length; i++) if (vals[i][0] === day && vals[i][1] === member) { idx = i; break; }
+  const row = [day, member, need, BANK_BUFFER, total, now];
+  if (idx > 0) sh.getRange(idx + 1, 1, 1, 6).setValues([row]); else sh.appendRow(row);
+  // 幹部に通知（BotがあればDM、なければチャンネルで幹部をメンション）
+  const mm = memberMap_();
+  const admins = Object.keys(mm.admin).filter(a => a !== member);
+  const text = `💰 ${member} さんが朝の所持金を確認しました（${day}）\n必要額 ¥${need.toLocaleString()} ＋ ¥${BANK_BUFFER.toLocaleString()} ＝ ¥${total.toLocaleString()}`;
+  const viaDM = admins.filter(a => sendDM_(a, text));
+  const rest = admins.filter(a => viaDM.indexOf(a) < 0);
+  if (rest.length || !admins.length) sendChannel_({ text, mention: rest });
+  return { at: now.toISOString(), total };
+}
+
+function getOrder_(ss, me, day) {
+  const sh = ss.getSheetByName(ORDER_SHEET);
+  if (!sh) return [];
+  const vals = sh.getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i][0] === me && vals[i][1] === day) {
+      try { return JSON.parse(vals[i][2] || '[]'); } catch (e) { return []; }
+    }
+  }
+  return [];
+}
+
+function saveOrder_(ss, me, day, keys) {
+  let sh = ss.getSheetByName(ORDER_SHEET);
+  if (!sh) { sh = newSheet_(ss, ORDER_SHEET); sh.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]); }
+  const vals = sh.getDataRange().getValues();
+  const rowVals = [me, day, JSON.stringify(keys || []), new Date()];
+  for (let i = 1; i < vals.length; i++) {
+    if (vals[i][0] === me && vals[i][1] === day) { sh.getRange(i + 1, 1, 1, 4).setValues([rowVals]); return; }
+  }
+  sh.appendRow(rowVals);
+}
+/* ========== Webアプリ：お品書き画像（アップロード・リンクから取得） ========== */
 
 function oshiFolder_() {
   const folderId = PROP.getProperty('OSHI_FOLDER_ID');
@@ -1214,11 +1401,11 @@ function uploadOshi_(member, req) {
   }
 }
 
-/* ========== お品書きの自動取得（リンクから） ========== */
 // X(Twitter)の投稿は非公式の中継サービス（fxtwitter / vxtwitter）経由で画像を探す。
 // それ以外のサイトはページの代表画像（og:image）を使う。取れなかったら何もしない（手動で追加）。
 
 const OSHI_FETCH_SHEET = 'お品書き取得';
+
 const UA = 'Mozilla/5.0 (compatible; C109-oshinagaki/1.0)';
 
 function tweetId_(url) {
@@ -1330,34 +1517,6 @@ function fetchOshiAction_(member, req) {
   }
 }
 
-// まとめて取り込む：リンクがあってお品書きが空の行を対象（定期実行用）。一度試した行は6時間あけて再挑戦
-function autoFetchOshi() {
-  const start = Date.now();
-  const ss = ss_();
-  const tried = {};
-  const log = ss.getSheetByName(OSHI_FETCH_SHEET);
-  if (log) log.getDataRange().getValues().slice(1).forEach(r => { tried[r[1] + '|' + r[2]] = r[0]; });
-  let done = 0;
-  for (const day of daySheets_(ss)) {
-    const ctx = dayCtx_(ss, {}, day);
-    const values = dayValues_(ctx.sh);
-    const links = readLinks_(ctx.sh, ctx.F, values.length, day);
-    for (let r = 1; r < values.length; r++) {
-      if (Date.now() - start > 4.5 * 60 * 1000) return Logger.log(`時間切れで中断（${done}行処理）。次回の実行で続きから`);
-      const row = r + 1;
-      if (!links[row] || str_(values[r][ctx.F.oshi])) continue;
-      const t = tried[day + '|' + row];
-      if (t instanceof Date && Date.now() - t < 6 * 3600 * 1000) continue;
-      const lock = LockService.getScriptLock();
-      lock.waitLock(20000);
-      try { fetchOshiForRow_(ss, ctx, row, '自動取得'); } catch (e) { logFetch_(ss, day, row, '', '', 'エラー: ' + e.message); }
-      finally { lock.releaseLock(); }
-      done++;
-    }
-  }
-  Logger.log(`お品書きの自動取得が終わりました（${done}行を処理）`);
-}
-
 // 幹部がアプリから：指定日の「リンクはあるのにお品書きが空」の行をまとめて取り込む（約4分で打ち切り）
 function fetchOshiDay_(member, req) {
   if (!memberMap_().admin[member]) throw new Error('一括取り込みは幹部のみできます');
@@ -1434,16 +1593,7 @@ function cleanGenericOshi_(member) {
   entries.filter(e => bad.has(e.url)).forEach(e => { try { DriveApp.getFileById(e.id).setTrashed(true); } catch (err) {} });
   return { checked, removed: bad.size, total: entries.length };
 }
-function cleanGenericOshi() { Logger.log(JSON.stringify(cleanGenericOshi_(null))); }
-
-// 1時間ごとに autoFetchOshi を動かす（1回だけ実行）
-function setupAutoFetchTrigger() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'autoFetchOshi').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('autoFetchOshi').timeBased().everyHours(1).create();
-  Logger.log('1時間ごとの自動取得を設定しました');
-}
-
-/* ========== Discord 通知 ========== */
+/* ========== Webアプリ：Discord通知・案内・投稿 ========== */
 
 function mergeNotices_(notices) {
   const out = [], tr = {}, dm = {};
@@ -1515,8 +1665,6 @@ function sendDM_(memberName, text) {
     return false;
   }
 }
-
-/* ========== 案内・投稿 ========== */
 
 // 案内シート: A=順番 B=アイコン C=タイトル D=対象（全員/メンバー/幹部） E=本文（Markdown）
 function getGuides_(ss, role) {
@@ -1591,289 +1739,8 @@ function savePost_(member, req) {
   if (kind === 'トラブル') sendChannel_({ text: `🚨 トラブル報告（${member}）\n${text}` });
   return { saved: true };
 }
+/* ========== Webアプリ：戻り報告・銀行との授受 ========== */
 
-/* ========== 振り返り ========== */
-
-function buildReview() {
-  const ss = ss_();
-  const rows = ss.getSheetByName(LOG_SHEET).getDataRange().getValues().slice(1)
-    .filter(r => ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0);
-  let sh = ss.getSheetByName('振り返り');
-  if (!sh) sh = newSheet_(ss, '振り返り');
-  sh.clear();
-  const out = [['完了時刻', '日', '実行者', 'ホール', '対象', '結果', '前の完了からの分', '並び時間(分)']]
-    .concat(rows.map(r => [r[0], r[1], r[5], r[10], r[4], r[6], r[7], r[8]]));
-  sh.getRange(1, 1, out.length, out[0].length).setValues(out);
-  sh.setFrozenRows(1);
-}
-
-/* ========== シートの準備（何度実行しても安全） ========== */
-
-// 日別シートの右端に結果用の列を足し、メンバー・当日ログ・並び順シートを用意する
-function upgradeSheet() {
-  const ss = ss_();
-  daySheets_(ss).forEach(name => {
-    const sh = ss.getSheetByName(name);
-    let lastCol = sh.getLastColumn();
-    const header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(firstLine_);
-    // 旧名「振替先」は「移行先」に改名
-    const oldIdx = header.indexOf('振替先');
-    if (oldIdx >= 0 && header.indexOf('移行先') < 0) { sh.getRange(1, oldIdx + 1).setValue('移行先'); header[oldIdx] = '移行先'; }
-    const missing = RESULT_COLS.filter(c => header.indexOf(c) < 0);
-    if (!missing.length) return;
-    if (sh.getMaxColumns() < lastCol + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), lastCol + missing.length - sh.getMaxColumns());
-    sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setBackground('#e8f0fe').setFontWeight('bold');
-  });
-  setupAddRowBoxes_(ss); // 「集計」の行に「行を追加」のチェックボックス＋編集トリガー
-  morningSheet_(ss);
-  walletSheet_(ss);
-  bankTxSheet_(ss);
-  reportSheet_(ss);
-  // 頒布物の固定IDを採番（空欄のみ）
-  daySheets_(ss).forEach(name => {
-    const sh = ss.getSheetByName(name);
-    const F = fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
-    ensureIds_(sh, F, dayValues_(sh, F));
-  });
-
-  // メンバー表：なければ作る。あるときは見出しを書き換えない（幹部が列を足したり並べ替えたりしているため）
-  let ms = memberSheet_(ss);
-  if (!ms) {
-    ms = ss.insertSheet(MEMBER_SHEET); // 幹部が直接さわる表なので隠さない
-    ms.getRange(1, 1, 1, MEMBER_HEADER.length).setValues([MEMBER_HEADER]).setFontWeight('bold');
-    ms.getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
-  }
-  const mcol = memberCols_(ms.getRange(1, 1, 1, Math.max(1, ms.getLastColumn())).getValues()[0]);
-  if (mcol.id != null) { ms.getRange(2, mcol.id + 1, 100, 1).setNumberFormat('@'); ms.setColumnWidth(mcol.id + 1, 260); }
-
-  let log = ss.getSheetByName(LOG_SHEET);
-  if (!log) { log = newSheet_(ss, LOG_SHEET); log.setFrozenRows(1); }
-  log.getRange(1, 1, 1, LOG_HEADER.length).setValues([LOG_HEADER]).setFontWeight('bold');
-
-  if (!ss.getSheetByName(ORDER_SHEET)) {
-    const os = newSheet_(ss, ORDER_SHEET);
-    os.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]);
-  }
-  if (!ss.getSheetByName(GUIDE_SHEET)) {
-    const gs = newSheet_(ss, GUIDE_SHEET);
-    gs.getRange(1, 1, 1, 5).setValues([['順番', 'アイコン', 'タイトル', '対象（全員/メンバー/幹部）', '本文（Markdown）']]).setFontWeight('bold');
-    gs.getRange(2, 1, DEFAULT_GUIDES.length, 5).setValues(DEFAULT_GUIDES);
-    gs.setColumnWidth(3, 240); gs.setColumnWidth(5, 600);
-    gs.getRange(2, 5, DEFAULT_GUIDES.length, 1).setWrap(true).setVerticalAlignment('top');
-    gs.setFrozenRows(1);
-  }
-  shutterSheet_(ss);
-  if (!ss.getSheetByName(POST_SHEET)) {
-    newSheet_(ss, POST_SHEET).getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]).setFontWeight('bold');
-  }
-  hideAppSheets_(ss);
-  hideResultColumns_(ss);
-  CacheService.getScriptCache().remove('members');
-  resetLatest();
-  checkTimezone();
-}
-
-/* ========== タイムゾーンの確認 ========== */
-// 時刻の表示（HH:mm）や締め切りはコードで日本時間（Asia/Tokyo）に固定している。
-// ただし、スプシに書く日時（完了時刻・ログなど）はスプシのタイムゾーンで記録されるので、スプシが日本時間でないと時刻がずれて見える。
-// GASのプロジェクトのタイムゾーンは、ログの時刻やトリガーの表示に使われる（プロジェクトの設定で変更）
-const TZ = 'Asia/Tokyo';
-function tzStatus_(ss) {
-  const cache = CacheService.getScriptCache();
-  const hit = cache.get('tz');
-  if (hit) return JSON.parse(hit);
-  const st = { sheet: ss.getSpreadsheetTimeZone(), script: Session.getScriptTimeZone() };
-  cache.put('tz', JSON.stringify(st), 600);
-  return st;
-}
-// 幹部の画面に出す警告（問題がなければ空）
-function tzWarn_(ss) {
-  try {
-    const st = tzStatus_(ss);
-    const bad = [];
-    if (st.sheet !== TZ) bad.push(`スプシが ${st.sheet}（ファイル → 設定 → タイムゾーンを「(GMT+09:00) 東京」に）`);
-    if (st.script !== TZ) bad.push(`GASが ${st.script}（プロジェクトの設定 → タイムゾーンを「(GMT+09:00) 日本標準時 - 東京」に）`);
-    return bad.length ? 'タイムゾーンが日本時間ではありません：' + bad.join('／') : '';
-  } catch (e) { return ''; }
-}
-// エディタから実行：今のタイムゾーンと、同じ時刻がそれぞれでどう見えるかをログに出す
-function checkTimezone() {
-  const ss = ss_();
-  CacheService.getScriptCache().remove('tz');
-  const st = tzStatus_(ss), now = new Date();
-  const f = tz => Utilities.formatDate(now, tz, 'yyyy/MM/dd HH:mm');
-  Logger.log(`スプシ：${st.sheet}（${f(st.sheet)}）／GAS：${st.script}（${f(st.script)}）／日本時間：${f(TZ)}`);
-  Logger.log(tzWarn_(ss) || 'OK：どちらも日本時間です');
-}
-// エディタから実行：スプシのタイムゾーンを日本時間にする。
-// ※ すでに入っている日時は「見た目の時刻」のまま意味が変わる（例：UTCで 01:00 と記録されていたものは、日本時間の 01:00 になる）。
-//    本番前（ログが空のうち）に実行すること
-function fixSheetTimezone() {
-  const ss = ss_();
-  ss.setSpreadsheetTimeZone(TZ);
-  CacheService.getScriptCache().remove('tz');
-  checkTimezone();
-}
-
-/* ========== アプリが作るシートは非表示に ========== */
-// みんなが事前に触るシート（日別シートなど）だけが見えるように、アプリ用のシートは作った時点で非表示にする。
-// 幹部が中身を見たいときは、スプシの「表示 → 非表示のシート」か、showAppSheets を実行
-// メンバー表（(幹)メンバー）は幹部が直接さわるので隠さない
-const APP_SHEETS = [LOG_SHEET, ORDER_SHEET, GUIDE_SHEET, POST_SHEET, HANDOVER_SHEET, BANK_SHEET, WISH_SHEET,
-  SHUTTER_SHEET, MORNING_SHEET, WALLET_SHEET, BANKTX_SHEET, REPORT_SHEET, 'お品書き取得', '振り返り'];
-function newSheet_(ss, name) {
-  const sh = ss.insertSheet(name);
-  try { sh.hideSheet(); } catch (e) { /* 見えるシートが他にないときは隠せない */ }
-  return sh;
-}
-// タブがオレンジ系のシートは、みんなが使うシートなので隠さない
-function isOrangeTab_(sh) {
-  const m = String(sh.getTabColor() || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
-  if (!m) return false;
-  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
-  return r >= 200 && g >= 80 && g <= 200 && b <= 100;
-}
-function hideAppSheets_(ss) {
-  APP_SHEETS.forEach(n => {
-    const sh = ss.getSheetByName(n);
-    if (sh && !sh.isSheetHidden() && !isOrangeTab_(sh)) { try { sh.hideSheet(); } catch (e) {} }
-  });
-}
-// 日別シートで、アプリが書き込む列（状況〜ID）を隠す。みんなが入力する列だけが見えるように
-function hideResultColumns_(ss) {
-  daySheets_(ss).forEach(name => {
-    const sh = ss.getSheetByName(name);
-    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
-    RESULT_COLS.concat(['振替先']).forEach(c => { const i = header.indexOf(c); if (i >= 0) sh.hideColumns(i + 1); });
-  });
-}
-// 幹部用（エディタから手動で実行）：隠したシート・列をいったん表示する／もう一度隠す
-function showAppSheets() { const ss = ss_(); APP_SHEETS.forEach(n => { const sh = ss.getSheetByName(n); if (sh) sh.showSheet(); }); }
-function hideAppSheets() { hideAppSheets_(ss_()); }
-function showResultColumns() {
-  const ss = ss_();
-  daySheets_(ss).forEach(name => {
-    const sh = ss.getSheetByName(name);
-    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
-    RESULT_COLS.forEach(c => { const i = header.indexOf(c); if (i >= 0) sh.showColumns(i + 1); });
-  });
-}
-function hideResultColumns() { hideResultColumns_(ss_()); }
-
-/* ========== メンバー追加 ========== */
-
-// 例: addMemberRun() の中の名前を書き換えて実行する
-function addMemberRun() {
-  addMember('新メンバー名', ''); // 第2引数はチーム名（なければ空）
-}
-
-// メンバーシートに行を足し、各日別シートの「合計」列の左に希望数の列を足す
-function addMember(name, team) {
-  name = String(name || '').trim();
-  if (!name) throw new Error('名前を指定してください');
-  const ss = ss_();
-  const ms = memberSheet_(ss);
-  const all = ms.getDataRange().getDisplayValues();
-  const col = memberCols_(all[0] || []);
-  const names = all.slice(1).map(r => String(r[col.name]).trim());
-  if (names.indexOf(name) < 0) {
-    const row = new Array(Math.max(1, ms.getLastColumn())).fill('');
-    row[col.name] = name;
-    if (col.team != null && team) row[col.team] = team; // 日ごとのチームは幹部がシートで決める
-    ms.appendRow(row);
-    if (col.id != null) ms.getRange(ms.getLastRow(), col.id + 1).setNumberFormat('@');
-  }
-  daySheets_(ss).forEach(sn => {
-    const sh = ss.getSheetByName(sn);
-    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
-    if (header.indexOf(name) >= 0) return;
-    const totalIdx = header.indexOf('合計');
-    if (totalIdx < 0) throw new Error(sn + ' に「合計」列が見つかりません');
-    const col = totalIdx + 1;                 // 「合計」の列番号（1始まり）
-    const oldLast = colLetter_(col - 1);      // 今の最後のメンバー列
-    sh.insertColumnBefore(col);
-    sh.getRange(1, col).setValue(name);
-    const newLast = colLetter_(col);
-    // 「合計」「必要金額」の数式が最後のメンバー列で終わっていたら、新しい列まで広げる
-    const lastRow = sh.getLastRow();
-    if (lastRow >= 2) {
-      const rng = sh.getRange(2, col + 1, lastRow - 1, 2);
-      const fs = rng.getFormulas();
-      const re = new RegExp(':(\\$?)' + oldLast + '(\\$?\\d+)', 'g');
-      let changed = false;
-      const out = fs.map(r => r.map(f => {
-        if (!f) return f;
-        const g = f.replace(re, ':$1' + newLast + '$2');
-        if (g !== f) changed = true;
-        return g;
-      }));
-      if (changed) {
-        // 数式のないセルは値を残す
-        const vals = rng.getValues();
-        rng.setValues(out.map((r, i) => r.map((f, j) => f || vals[i][j])));
-      }
-    }
-  });
-  CacheService.getScriptCache().remove('members');
-  Logger.log(name + ' を追加しました。メンバーシートにDiscord IDを入れてください（精算シートは別途対応）');
-}
-
-function colLetter_(n) {
-  let s = '';
-  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
-  return s;
-}
-
-/* ========== テスト環境の作成 ========== */
-
-function setupPrototype() {
-  const ss = SpreadsheetApp.create('C109_買い物管理_試作');
-  PROP.setProperty('SPREADSHEET_ID', ss.getId());
-  ss.getActiveSheet().setName(MEMBER_SHEET);
-  ss.getSheetByName(MEMBER_SHEET).getRange(1, 1, 1, MEMBER_HEADER.length).setValues([MEMBER_HEADER]).setFontWeight('bold');
-  ss.getSheetByName(MEMBER_SHEET).getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
-
-  const header = ['配置\n小文字注意\n\n※黄色塗りつぶしは\nシャッターサークル', 'サークル名', '頒布物', '価格']
-    .concat(DEFAULT_MEMBERS)
-    .concat(['合計\n数量', '必要金額', '当日買う人\n(直前で決めます）', '混雑記録（C108）', '委託', '優先度', '順番',
-      '備考　→ここまで印刷範囲', 'ホール', '種類']);
-  const halls = ['東123', '東123', '東123', '東7', '西', '南'];
-  const types = ['シャッター', '壁', '島', '島', '壁', '島'];
-  const blocks = ['A', 'B', 'C', 'あ', 'さ', 'ア'];
-  const buyers = ['やま', '銀閣', 'がが', 'じろ', 'あくあ', 'きつね', 'トム', '津野'];
-  const items = ['新刊セット', '新刊', 'アクリルスタンド', 'タペストリー', '既刊セット', 'ポストカード'];
-
-  ['1日目_29日(火)', '2日目_30日(水)'].forEach((name, d) => {
-    const sh = ss.insertSheet(name); // 日別シート（試作のダミー）は表示のまま
-    sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold').setWrap(true);
-    const rows = [];
-    for (let i = 0; i < 24; i++) {
-      const k = (i * 7 + d * 3) % 6;
-      const row = new Array(header.length).fill('');
-      row[0] = `${blocks[k]}-${String((i * 5) % 60 + 1).padStart(2, '0')}${i % 2 ? 'b' : 'a'}`;
-      row[1] = `ダミーサークル${d + 1}-${i + 1}`;
-      row[2] = items[(i + d) % items.length];
-      row[3] = i % 5 === 3 ? '' : [500, 1000, 1500, 2000, 3000][(i + d) % 5];
-      DEFAULT_MEMBERS.forEach((m, j) => { row[4 + j] = (i + j * 3 + d) % 5 === 0 ? 1 + ((i + j) % 2) : ''; });
-      const r = i + 2;
-      row[15] = `=SUM(E${r}:O${r})`;
-      row[16] = `=D${r}*P${r}`;
-      row[17] = buyers[(i + d) % buyers.length];
-      row[20] = ['高', '中', '低'][i % 3];
-      row[21] = Math.floor(i / buyers.length) + 1;
-      row[23] = halls[k];
-      row[24] = types[k];
-      rows.push(row);
-    }
-    sh.getRange(2, 1, rows.length, header.length).setValues(rows);
-    sh.setFrozenRows(1);
-    sh.setFrozenColumns(2);
-  });
-  upgradeSheet();
-  Logger.log('テスト用スプシを作成しました: ' + ss.getUrl());
-}
-
-/* ========== 戻り報告（買い物完了 → 受け渡し所に到着） ========== */
 function reportSheet_(ss) {
   let sh = ss.getSheetByName(REPORT_SHEET);
   if (!sh) {
@@ -1883,6 +1750,7 @@ function reportSheet_(ss) {
   }
   return sh;
 }
+
 // { 名前: { done: {at, eta}, arrived: {at} } }（あとの記録が優先。「取消」で消える）
 function getReports_(ss, day) {
   const sh = ss.getSheetByName(REPORT_SHEET);
@@ -1900,8 +1768,10 @@ function getReports_(ss, day) {
   });
   return out;
 }
+
 // 当日朝の点呼（起床 → 出発 → 集合場所に到着）。通知はせず、アプリの一覧で見る
 const MORNING_KINDS = { '起床': 'wake', '出発': 'leave', '集合場所に到着': 'meet' };
+
 function setReport_(ss, member, op) {
   const kind = { done: '買い物完了', arrived: '到着', reset: '取消', wake: '起床', leave: '出発', meet: '集合場所に到着', mreset: '朝の取消' }[op.kind];
   if (!kind) throw new Error('報告の種類が不正です');
@@ -1924,7 +1794,6 @@ function setReport_(ss, member, op) {
   return notices;
 }
 
-/* ========== 銀行との授受（精算の支払い・受け取り） ========== */
 // 1件＝1回のお金のやりとり。記録した側と反対の側が「確認」すると成立（＝エビデンス）。
 //   メンバーが記録 → 幹部（銀行）が確認 ／ 幹部がメンバーの分を記録 → そのメンバーが確認
 // 証拠画像（振込・PayPayの画面など）はドライブの非公開フォルダに保存し、本人と幹部だけがアプリから見られる
@@ -1938,6 +1807,7 @@ function bankTxSheet_(ss) {
   }
   return sh;
 }
+
 function bankEvidenceFolder_() {
   const id = PROP.getProperty('BANK_FOLDER_ID');
   let f = null;
@@ -1945,20 +1815,26 @@ function bankEvidenceFolder_() {
   if (!f) { f = DriveApp.createFolder('C109_銀行エビデンス（非公開）'); PROP.setProperty('BANK_FOLDER_ID', f.getId()); }
   return f;
 }
+
 // 区分（シートの値）→ 画面での種類。「先払い」は精算シートの「先払い金」行が SUMIFS で拾う
 const TX_KIND = { pay: '銀行に支払い', receive: '銀行から受け取り', prepay: '先払い' };
+
 const TX_DIR_ = { '銀行に支払い': 'pay', '銀行から受け取り': 'receive', '先払い': 'prepay' };
+
 const TX_TEXT = { pay: '→ 銀行に支払い', receive: '← 銀行から受け取り', prepay: '→ 銀行に先払い' };
+
 function txObj_(r, i) {
   return { row: i + 1, id: str_(r[0]), at: iso_(r[1]), day: str_(r[2]), name: str_(r[3]), dir: TX_DIR_[str_(r[4])] || 'pay',
     amount: Number(r[5]) || 0, method: str_(r[6]), by: str_(r[7]), hasImg: !!str_(r[8]), memo: str_(r[9]),
     confBy: str_(r[10]), confAt: iso_(r[11]), state: str_(r[12]) || '確認待ち' };
 }
+
 function getBankTx_(ss, day, me, isAdmin) {
   const sh = ss.getSheetByName(BANKTX_SHEET);
   if (!sh) return [];
   return sh.getDataRange().getValues().map(txObj_).filter((t, i) => i && t.day === day && (isAdmin || t.name === me));
 }
+
 function bankTx_(member, req) {
   const mm = memberMap_();
   const name = str_(req.name) || member;
@@ -2003,6 +1879,7 @@ function bankTx_(member, req) {
   }
   return { tx: rec };
 }
+
 function bankTxConfirm_(member, req) {
   const mm = memberMap_();
   const lock = LockService.getScriptLock();
@@ -2031,6 +1908,7 @@ function bankTxConfirm_(member, req) {
   }
   return { ok: true };
 }
+
 function bankImg_(member, req) {
   const sh = ss_().getSheetByName(BANKTX_SHEET);
   if (!sh) throw new Error('記録がありません');
@@ -2040,8 +1918,7 @@ function bankImg_(member, req) {
   const blob = DriveApp.getFileById(str_(r[8])).getBlob();
   return { dataUrl: 'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
 }
-
-/* ========== 朝の受付（カンパ・通行証）とカンパ財布：幹部用 ========== */
+/* ========== Webアプリ：朝の受付（カンパ・通行証）とカンパ財布 ========== */
 
 const dayLabel_ = day => String(day || '').split('_')[0].normalize('NFKC'); // '1日目_29日(火)' → '1日目'
 
@@ -2055,6 +1932,7 @@ function morningSheet_(ss) {
   }
   return sh;
 }
+
 function walletSheet_(ss) {
   let sh = ss.getSheetByName(WALLET_SHEET);
   if (!sh) {
@@ -2179,18 +2057,423 @@ function addWallet_(ss, member, op) {
     if (amt !== cur) walletAppend_(ss, op.day, '残高合わせ', memo || `数えたら ¥${amt.toLocaleString()}`, amt - cur, member, op.id);
   } else throw new Error('不明な区分です');
 }
+/* ========== Webアプリ：買いたいサークルリスト（CSV）の取り込み ========== */
 
-/* ========== 小物 ========== */
+// 画面で CSV を読み、日ごとに { day, requester, circles:[{place, circle, hall}] } を送ってくる。
+// ・すでに日別シートにあるサークル（配置か、サークル名が同じ）は行を足さない
+// ・新しいサークルは、「集計」の行の上の空き行（足りなければ行を挿入）に 配置・サークル名・ホール を書く
+//   （頒布物・価格・数量は空のまま）。「合計」「必要金額」などの数式は、上の行と同じ形で入れる（addDayRows_）
+// ・依頼した人の列のセル（そのサークルの行すべて）を塗る。数量は入れない
+// ・自分の分はだれでも取り込める。ほかの人の分は幹部だけ
+// dryRun のときは、数えるだけでシートは変えない
+// 返す results：送られた順に { i, result: 'added'（新規登録）| 'existing'（登録済み）| 'dup'（CSVの中で重複）| 'error', reason }
 
-function str_(v) { return v == null ? '' : String(v).trim(); }
-function num_(v) {
-  if (v === '' || v == null) return null;
-  const n = Number(v);
-  return isNaN(n) ? null : n;
+const IMPORT_COLOR = '#cfe2f3'; // 取り込みで塗るセルの色（薄い青）
+
+// 配置の比べ方：全角→半角、空白・ハイフンをとる、先頭の 東/西/南（＋数字）をとる、最後の a/b だけ小文字に
+// （ブロックの大文字・小文字は区別する：東の「A」と南の「a」は別のブロック）
+function placeKey_(p) {
+  return String(p || '').normalize('NFKC').replace(/[\s\-－ー―‐]/g, '').replace(/^[東西南]\d*/, '').replace(/[AB]$/, m => m.toLowerCase());
 }
-function iso_(v) { return v instanceof Date ? v.toISOString() : ''; }
 
+function circleKey_(c) { return String(c || '').normalize('NFKC').replace(/\s/g, '').toLowerCase(); }
+
+function importCircles_(member, req) {
+  const mm = memberMap_();
+  // 自分の分はだれでも。ほかの人の分は幹部だけ
+  if (str_(req.requester) !== member && !mm.admin[member]) throw new Error('ほかの人の分は幹部だけが取り込めます');
+  const ss = ss_();
+  const day = str_(req.day);
+  if (daySheets_(ss).indexOf(day) < 0) throw new Error('日別シートが見つかりません: ' + day);
+  const who = str_(req.requester);
+  if (mm.names.indexOf(who) < 0) throw new Error('メンバー表にいない人です: ' + who);
+  const sh = ss.getSheetByName(day);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const lastCol = sh.getLastColumn();
+    const values = dayValues_(sh); // 「集計」の行の上まで
+    const F = fields_(values[0]);
+    if (F.place == null || F.circle == null) throw new Error(day + ' に「配置」「サークル名」の列が見つかりません');
+    const wc = F.m[who];
+    if (wc == null) throw new Error(`${day} に「${who}」の列がありません（メンバー追加で列を作ってください）`);
+
+    // 今あるサークル → 行番号（1始まり）の一覧
+    const byPlace = {}, byName = {};
+    for (let r = 1; r < values.length; r++) {
+      const p = placeKey_(values[r][F.place]), c = circleKey_(values[r][F.circle]);
+      if (p) (byPlace[p] = byPlace[p] || []).push(r + 1);
+      if (c) (byName[c] = byName[c] || []).push(r + 1);
+    }
+
+    const seen = {};
+    const added = [], existing = [], dupInCsv = [];
+    const paint = [], results = [];
+    (req.circles || []).forEach((x, i) => {
+      const place = str_(x.place), circle = str_(x.circle);
+      const pk = placeKey_(place), ck = circleKey_(circle);
+      if (!pk && !ck) { results.push({ i, result: 'error', reason: '配置もサークル名もない' }); return; }
+      if (!ck) { results.push({ i, result: 'error', reason: 'サークル名がない' }); return; }
+      const k = pk || ('#' + ck);
+      if (seen[k] || seen['#' + ck]) { dupInCsv.push(circle || place); results.push({ i, result: 'dup' }); return; }
+      seen[k] = 1; seen['#' + ck] = 1;
+      const rows = (pk && byPlace[pk]) || byName[ck] || null;
+      if (rows) { existing.push(circle || place); rows.forEach(r => paint.push(r)); results.push({ i, result: 'existing', row: rows[0] }); return; }
+      results.push({ i, result: 'added' });
+      added.push({ place, circle, hall: str_(x.hall) });
+    });
+
+    if (!req.dryRun) {
+      if (added.length) {
+        const start = addDayRows_(sh, added.length);
+        const col = (i, arr) => sh.getRange(start, i + 1, arr.length, 1).setValues(arr.map(v => [v]));
+        col(F.place, added.map(a => a.place));
+        col(F.circle, added.map(a => a.circle));
+        if (F.hall != null) col(F.hall, added.map(a => a.hall));
+        added.forEach((a, i) => paint.push(start + i));
+        let n = 0; results.forEach(r => { if (r.result === 'added') r.row = start + n++; });
+      }
+      // 依頼した人のセルを塗る（数量は入れない）
+      const uniq = [...new Set(paint)];
+      if (uniq.length) sh.getRangeList(uniq.map(r => colLetter_(wc + 1) + r)).setBackground(IMPORT_COLOR);
+    }
+    return { day, requester: who, results, added: added.map(a => a.circle || a.place), existing, dupInCsv, painted: !req.dryRun };
+  } finally {
+    lock.releaseLock();
+  }
+}
+/* ========== スプシで動く：「行を10追加」のチェックボックス（編集トリガー onDaySheetEdit） ========== */
+
+// upgradeSheet が、各日別シートの「＜集計＞」の行のすぐ上に1行入れて、A列に「行を10追加」、B列にチェックボックスを置き、
+// 編集のトリガー（onDaySheetEdit）を入れる。チェックを入れると、その行の上に ADD_ROWS 行足してチェックを外す
+const ADD_ROWS = 10;
+
+function setupAddRowBoxes_(ss) {
+  const trig = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'onDaySheetEdit');
+  if (!trig.some(t => t.getTriggerSourceId() === ss.getId())) ScriptApp.newTrigger('onDaySheetEdit').forSpreadsheet(ss).onEdit().create();
+  trig.filter(t => t.getTriggerSourceId() !== ss.getId()).forEach(t => ScriptApp.deleteTrigger(t)); // 前のスプシの分は消す
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const all = sh.getDataRange().getValues();
+    let s = -1;
+    for (let r = 1; r < all.length; r++) if (isSumRow_(all[r])) { s = r; break; }
+    if (s < 0) return; // 「＜集計＞」の行がないシートには置かない
+    // 前の版で「集計」の右どなりに置いたチェックボックスを外す
+    const c = all[s].slice(0, 3).findIndex(v => SUM_MARK_.test(String(v).normalize('NFKC').trim())) + 1;
+    if (typeof all[s][c] === 'boolean') sh.getRange(s + 1, c + 1).removeCheckboxes().clearNote();
+    if (all.some(isAddRow_)) return; // もうある
+    sh.insertRowsBefore(s + 1, 1);
+    const row = s + 1; // 入れた行（1始まり）
+    sh.getRange(row, 1, 1, sh.getLastColumn()).clearContent().clearDataValidations().clearNote().setBackground(null);
+    sh.getRange(row, 1).setValue(`行を${ADD_ROWS}追加`).setFontWeight('bold');
+    sh.getRange(row, 2).insertCheckboxes().setValue(false).setNote(`チェックを入れると、この行の上に${ADD_ROWS}行追加します（合計などの数式もコピー）`);
+  });
+}
+
+// インストール型の編集トリガー（スプシを編集した人がだれでも動く。実行はトリガーを入れた人の権限）
+function onDaySheetEdit(e) {
+  try {
+    if (!e || !e.range || e.range.getColumn() !== 2 || String(e.value).toUpperCase() !== 'TRUE') return;
+    const sh = e.range.getSheet();
+    if (!DAY_SHEET_PATTERN.test(sh.getName())) return;
+    if (!isAddRow_(sh.getRange(e.range.getRow(), 1, 1, 1).getValues()[0])) return;
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { addDayRows_(sh, ADD_ROWS, true); } finally { lock.releaseLock(); }
+    // 行が増えたので、チェックボックスの行は下にずれている
+    const all = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+    const r = all.findIndex((v, i) => i && isAddRow_(v));
+    if (r > 0) sh.getRange(r + 1, 2).setValue(false);
+    try { sh.getParent().toast(`${ADD_ROWS}行追加しました（書式・数式もコピー）`, '買い物アプリ', 3); } catch (x) {}
+  } catch (err) {
+    try { e.range.setValue(false); e.range.getSheet().getParent().toast('行を追加できませんでした：' + err.message, '買い物アプリ', 6); } catch (x) {}
+  }
+}
+/* ========== スプシで動く：お品書きの自動取得（時間トリガー autoFetchOshi） ========== */
+
+// まとめて取り込む：リンクがあってお品書きが空の行を対象（定期実行用）。一度試した行は6時間あけて再挑戦
+function autoFetchOshi() {
+  const start = Date.now();
+  const ss = ss_();
+  const tried = {};
+  const log = ss.getSheetByName(OSHI_FETCH_SHEET);
+  if (log) log.getDataRange().getValues().slice(1).forEach(r => { tried[r[1] + '|' + r[2]] = r[0]; });
+  let done = 0;
+  for (const day of daySheets_(ss)) {
+    const ctx = dayCtx_(ss, {}, day);
+    const values = dayValues_(ctx.sh);
+    const links = readLinks_(ctx.sh, ctx.F, values.length, day);
+    for (let r = 1; r < values.length; r++) {
+      if (Date.now() - start > 4.5 * 60 * 1000) return Logger.log(`時間切れで中断（${done}行処理）。次回の実行で続きから`);
+      const row = r + 1;
+      if (!links[row] || str_(values[r][ctx.F.oshi])) continue;
+      const t = tried[day + '|' + row];
+      if (t instanceof Date && Date.now() - t < 6 * 3600 * 1000) continue;
+      const lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      try { fetchOshiForRow_(ss, ctx, row, '自動取得'); } catch (e) { logFetch_(ss, day, row, '', '', 'エラー: ' + e.message); }
+      finally { lock.releaseLock(); }
+      done++;
+    }
+  }
+  Logger.log(`お品書きの自動取得が終わりました（${done}行を処理）`);
+}
+
+// 1時間ごとに autoFetchOshi を動かす（1回だけ実行）
+function setupAutoFetchTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'autoFetchOshi').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('autoFetchOshi').timeBased().everyHours(1).create();
+  Logger.log('1時間ごとの自動取得を設定しました');
+}
+/* ========== 手で実行：シートの準備（upgradeSheet）・テスト用スプシの作成 ========== */
+
+// 日別シートの右端に結果用の列を足し、メンバー・当日ログ・並び順シートを用意する
+function upgradeSheet() {
+  const ss = ss_();
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    let lastCol = sh.getLastColumn();
+    const header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(firstLine_);
+    // 旧名「振替先」は「移行先」に改名
+    const oldIdx = header.indexOf('振替先');
+    if (oldIdx >= 0 && header.indexOf('移行先') < 0) { sh.getRange(1, oldIdx + 1).setValue('移行先'); header[oldIdx] = '移行先'; }
+    const missing = RESULT_COLS.filter(c => header.indexOf(c) < 0);
+    if (!missing.length) return;
+    if (sh.getMaxColumns() < lastCol + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), lastCol + missing.length - sh.getMaxColumns());
+    sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setBackground('#e8f0fe').setFontWeight('bold');
+  });
+  setupAddRowBoxes_(ss); // 「集計」の行に「行を追加」のチェックボックス＋編集トリガー
+  morningSheet_(ss);
+  walletSheet_(ss);
+  bankTxSheet_(ss);
+  reportSheet_(ss);
+  // 頒布物の固定IDを採番（空欄のみ）
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const F = fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+    ensureIds_(sh, F, dayValues_(sh, F));
+  });
+
+  // メンバー表：なければ作る。あるときは見出しを書き換えない（幹部が列を足したり並べ替えたりしているため）
+  let ms = memberSheet_(ss);
+  if (!ms) {
+    ms = ss.insertSheet(MEMBER_SHEET); // 幹部が直接さわる表なので隠さない
+    ms.getRange(1, 1, 1, MEMBER_HEADER.length).setValues([MEMBER_HEADER]).setFontWeight('bold');
+    ms.getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
+  }
+  const mcol = memberCols_(ms.getRange(1, 1, 1, Math.max(1, ms.getLastColumn())).getValues()[0]);
+  if (mcol.id != null) { ms.getRange(2, mcol.id + 1, 100, 1).setNumberFormat('@'); ms.setColumnWidth(mcol.id + 1, 260); }
+
+  let log = ss.getSheetByName(LOG_SHEET);
+  if (!log) { log = newSheet_(ss, LOG_SHEET); log.setFrozenRows(1); }
+  log.getRange(1, 1, 1, LOG_HEADER.length).setValues([LOG_HEADER]).setFontWeight('bold');
+
+  if (!ss.getSheetByName(ORDER_SHEET)) {
+    const os = newSheet_(ss, ORDER_SHEET);
+    os.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]);
+  }
+  if (!ss.getSheetByName(GUIDE_SHEET)) {
+    const gs = newSheet_(ss, GUIDE_SHEET);
+    gs.getRange(1, 1, 1, 5).setValues([['順番', 'アイコン', 'タイトル', '対象（全員/メンバー/幹部）', '本文（Markdown）']]).setFontWeight('bold');
+    gs.getRange(2, 1, DEFAULT_GUIDES.length, 5).setValues(DEFAULT_GUIDES);
+    gs.setColumnWidth(3, 240); gs.setColumnWidth(5, 600);
+    gs.getRange(2, 5, DEFAULT_GUIDES.length, 1).setWrap(true).setVerticalAlignment('top');
+    gs.setFrozenRows(1);
+  }
+  shutterSheet_(ss);
+  if (!ss.getSheetByName(POST_SHEET)) {
+    newSheet_(ss, POST_SHEET).getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]).setFontWeight('bold');
+  }
+  hideAppSheets_(ss);
+  hideResultColumns_(ss);
+  CacheService.getScriptCache().remove('members');
+  resetLatest();
+  checkTimezone();
+}
+
+function setupPrototype() {
+  const ss = SpreadsheetApp.create('C109_買い物管理_試作');
+  PROP.setProperty('SPREADSHEET_ID', ss.getId());
+  ss.getActiveSheet().setName(MEMBER_SHEET);
+  ss.getSheetByName(MEMBER_SHEET).getRange(1, 1, 1, MEMBER_HEADER.length).setValues([MEMBER_HEADER]).setFontWeight('bold');
+  ss.getSheetByName(MEMBER_SHEET).getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
+
+  const header = ['配置\n小文字注意\n\n※黄色塗りつぶしは\nシャッターサークル', 'サークル名', '頒布物', '価格']
+    .concat(DEFAULT_MEMBERS)
+    .concat(['合計\n数量', '必要金額', '当日買う人\n(直前で決めます）', '混雑記録（C108）', '委託', '優先度', '順番',
+      '備考　→ここまで印刷範囲', 'ホール', '種類']);
+  const halls = ['東123', '東123', '東123', '東7', '西', '南'];
+  const types = ['シャッター', '壁', '島', '島', '壁', '島'];
+  const blocks = ['A', 'B', 'C', 'あ', 'さ', 'ア'];
+  const buyers = ['やま', '銀閣', 'がが', 'じろ', 'あくあ', 'きつね', 'トム', '津野'];
+  const items = ['新刊セット', '新刊', 'アクリルスタンド', 'タペストリー', '既刊セット', 'ポストカード'];
+
+  ['1日目_29日(火)', '2日目_30日(水)'].forEach((name, d) => {
+    const sh = ss.insertSheet(name); // 日別シート（試作のダミー）は表示のまま
+    sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold').setWrap(true);
+    const rows = [];
+    for (let i = 0; i < 24; i++) {
+      const k = (i * 7 + d * 3) % 6;
+      const row = new Array(header.length).fill('');
+      row[0] = `${blocks[k]}-${String((i * 5) % 60 + 1).padStart(2, '0')}${i % 2 ? 'b' : 'a'}`;
+      row[1] = `ダミーサークル${d + 1}-${i + 1}`;
+      row[2] = items[(i + d) % items.length];
+      row[3] = i % 5 === 3 ? '' : [500, 1000, 1500, 2000, 3000][(i + d) % 5];
+      DEFAULT_MEMBERS.forEach((m, j) => { row[4 + j] = (i + j * 3 + d) % 5 === 0 ? 1 + ((i + j) % 2) : ''; });
+      const r = i + 2;
+      row[15] = `=SUM(E${r}:O${r})`;
+      row[16] = `=D${r}*P${r}`;
+      row[17] = buyers[(i + d) % buyers.length];
+      row[20] = ['高', '中', '低'][i % 3];
+      row[21] = Math.floor(i / buyers.length) + 1;
+      row[23] = halls[k];
+      row[24] = types[k];
+      rows.push(row);
+    }
+    sh.getRange(2, 1, rows.length, header.length).setValues(rows);
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(2);
+  });
+  upgradeSheet();
+  Logger.log('テスト用スプシを作成しました: ' + ss.getUrl());
+}
+/* ========== 手で実行：道具（タイムゾーン・表示/非表示・メンバー追加・索引のリセット・掃除・振り返り・行の書式直し） ========== */
+
+// 索引をすべて消す（当日ログを手で直したとき・スプシを切り替えたとき。次の同期で作り直される）
+function resetLatest() {
+  Object.keys(PROP.getProperties()).filter(k => k.indexOf('LATEST|') === 0).forEach(k => PROP.deleteProperty(k));
+  Logger.log('「最後に買ったサークル」の索引を消しました（次の同期でログから作り直します）');
+}
+
+function cleanGenericOshi() { Logger.log(JSON.stringify(cleanGenericOshi_(null))); }
+
+function buildReview() {
+  const ss = ss_();
+  const rows = ss.getSheetByName(LOG_SHEET).getDataRange().getValues().slice(1)
+    .filter(r => ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0);
+  let sh = ss.getSheetByName('振り返り');
+  if (!sh) sh = newSheet_(ss, '振り返り');
+  sh.clear();
+  const out = [['完了時刻', '日', '実行者', 'ホール', '対象', '結果', '前の完了からの分', '並び時間(分)']]
+    .concat(rows.map(r => [r[0], r[1], r[5], r[10], r[4], r[6], r[7], r[8]]));
+  sh.getRange(1, 1, out.length, out[0].length).setValues(out);
+  sh.setFrozenRows(1);
+}
+
+// エディタから実行：今のタイムゾーンと、同じ時刻がそれぞれでどう見えるかをログに出す
+function checkTimezone() {
+  const ss = ss_();
+  CacheService.getScriptCache().remove('tz');
+  const st = tzStatus_(ss), now = new Date();
+  const f = tz => Utilities.formatDate(now, tz, 'yyyy/MM/dd HH:mm');
+  Logger.log(`スプシ：${st.sheet}（${f(st.sheet)}）／GAS：${st.script}（${f(st.script)}）／日本時間：${f(TZ)}`);
+  Logger.log(tzWarn_(ss) || 'OK：どちらも日本時間です');
+}
+
+// エディタから実行：スプシのタイムゾーンを日本時間にする。
+// ※ すでに入っている日時は「見た目の時刻」のまま意味が変わる（例：UTCで 01:00 と記録されていたものは、日本時間の 01:00 になる）。
+//    本番前（ログが空のうち）に実行すること
+function fixSheetTimezone() {
+  const ss = ss_();
+  ss.setSpreadsheetTimeZone(TZ);
+  CacheService.getScriptCache().remove('tz');
+  checkTimezone();
+}
+
+// 幹部用（エディタから手動で実行）：隠したシート・列をいったん表示する／もう一度隠す
+function showAppSheets() { const ss = ss_(); APP_SHEETS.forEach(n => { const sh = ss.getSheetByName(n); if (sh) sh.showSheet(); }); }
+
+function hideAppSheets() { hideAppSheets_(ss_()); }
+
+function showResultColumns() {
+  const ss = ss_();
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
+    RESULT_COLS.forEach(c => { const i = header.indexOf(c); if (i >= 0) sh.showColumns(i + 1); });
+  });
+}
+
+function hideResultColumns() { hideResultColumns_(ss_()); }
+
+// 例: addMemberRun() の中の名前を書き換えて実行する
+function addMemberRun() {
+  addMember('新メンバー名', ''); // 第2引数はチーム名（なければ空）
+}
+
+// メンバーシートに行を足し、各日別シートの「合計」列の左に希望数の列を足す
+function addMember(name, team) {
+  name = String(name || '').trim();
+  if (!name) throw new Error('名前を指定してください');
+  const ss = ss_();
+  const ms = memberSheet_(ss);
+  const all = ms.getDataRange().getDisplayValues();
+  const col = memberCols_(all[0] || []);
+  const names = all.slice(1).map(r => String(r[col.name]).trim());
+  if (names.indexOf(name) < 0) {
+    const row = new Array(Math.max(1, ms.getLastColumn())).fill('');
+    row[col.name] = name;
+    if (col.team != null && team) row[col.team] = team; // 日ごとのチームは幹部がシートで決める
+    ms.appendRow(row);
+    if (col.id != null) ms.getRange(ms.getLastRow(), col.id + 1).setNumberFormat('@');
+  }
+  daySheets_(ss).forEach(sn => {
+    const sh = ss.getSheetByName(sn);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
+    if (header.indexOf(name) >= 0) return;
+    const totalIdx = header.indexOf('合計');
+    if (totalIdx < 0) throw new Error(sn + ' に「合計」列が見つかりません');
+    const col = totalIdx + 1;                 // 「合計」の列番号（1始まり）
+    const oldLast = colLetter_(col - 1);      // 今の最後のメンバー列
+    sh.insertColumnBefore(col);
+    sh.getRange(1, col).setValue(name);
+    const newLast = colLetter_(col);
+    // 「合計」「必要金額」の数式が最後のメンバー列で終わっていたら、新しい列まで広げる
+    const lastRow = sh.getLastRow();
+    if (lastRow >= 2) {
+      const rng = sh.getRange(2, col + 1, lastRow - 1, 2);
+      const fs = rng.getFormulas();
+      const re = new RegExp(':(\\$?)' + oldLast + '(\\$?\\d+)', 'g');
+      let changed = false;
+      const out = fs.map(r => r.map(f => {
+        if (!f) return f;
+        const g = f.replace(re, ':$1' + newLast + '$2');
+        if (g !== f) changed = true;
+        return g;
+      }));
+      if (changed) {
+        // 数式のないセルは値を残す
+        const vals = rng.getValues();
+        rng.setValues(out.map((r, i) => r.map((f, j) => f || vals[i][j])));
+      }
+    }
+  });
+  CacheService.getScriptCache().remove('members');
+  Logger.log(name + ' を追加しました。メンバーシートにDiscord IDを入れてください（精算シートは別途対応）');
+}
+
+// 手で実行：日別シートの「行を10追加」の上にある空き行に、最後のデータ行の書式・プルダウンをコピーし、
+// 集計の欄の数式の範囲ものばす（書式コピーが入る前の版で足した行を直すとき用。何度実行しても安全）
+function fixBlankRows() {
+  const ss = ss_();
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const all = sh.getDataRange().getValues();
+    const end = sumRowIdx_(all);
+    if (end < 0) return;
+    const F = fields_(all[0]);
+    const has = r => [F.place, F.circle, F.item].some(c => c != null && str_(all[r][c]));
+    let lastData = 0;
+    for (let r = 1; r < end; r++) if (has(r)) lastData = r;
+    const n = end - lastData - 1;
+    if (lastData < 1 || n < 1) return;
+    copyRowFormat_(sh, F, lastData + 1, lastData + 2, n);
+    extendSumRanges_(sh, lastData + 1, end + 1, end + 1);
+    Logger.log(`${name}：${lastData + 2}〜${end}行目（${n}行）を直しました`);
+  });
+}
 /* ========== 案内ページの初期内容（upgradeSheet で「案内」シートが無いときだけ書き込む） ========== */
+
 // 列: 順番 / アイコン / タイトル / 対象（全員・メンバー・幹部） / 本文（Markdown）
 const DEFAULT_GUIDES = [
   [1, '🤝', 'グループへの参加を検討している人へ', '全員', `> 👀 **興味を持ってくれてありがとうございます！**
@@ -2494,253 +2777,3 @@ const DEFAULT_GUIDES = [
   [5, '🚨', 'トラブル発生時のマニュアル', 'メンバー', ''],
   [6, '🗂️', '幹部タスクリスト', '幹部', ''],
 ];
-/* ========== 買いたいサークルリスト（CSV）の取り込み：幹部用 ========== */
-// 画面で CSV を読み、日ごとに { day, requester, circles:[{place, circle, hall}] } を送ってくる。
-// ・すでに日別シートにあるサークル（配置か、サークル名が同じ）は行を足さない
-// ・新しいサークルは、「集計」の行の上の空き行（足りなければ行を挿入）に 配置・サークル名・ホール を書く
-//   （頒布物・価格・数量は空のまま）。「合計」「必要金額」などの数式は、上の行と同じ形で入れる（addDayRows_）
-// ・依頼した人の列のセル（そのサークルの行すべて）を塗る。数量は入れない
-// ・自分の分はだれでも取り込める。ほかの人の分は幹部だけ
-// dryRun のときは、数えるだけでシートは変えない
-// 返す results：送られた順に { i, result: 'added'（新規登録）| 'existing'（登録済み）| 'dup'（CSVの中で重複）| 'error', reason }
-
-const IMPORT_COLOR = '#cfe2f3'; // 取り込みで塗るセルの色（薄い青）
-
-// 配置の比べ方：全角→半角、空白・ハイフンをとる、先頭の 東/西/南（＋数字）をとる、最後の a/b だけ小文字に
-// （ブロックの大文字・小文字は区別する：東の「A」と南の「a」は別のブロック）
-function placeKey_(p) {
-  return String(p || '').normalize('NFKC').replace(/[\s\-－ー―‐]/g, '').replace(/^[東西南]\d*/, '').replace(/[AB]$/, m => m.toLowerCase());
-}
-function circleKey_(c) { return String(c || '').normalize('NFKC').replace(/\s/g, '').toLowerCase(); }
-
-function importCircles_(member, req) {
-  const mm = memberMap_();
-  // 自分の分はだれでも。ほかの人の分は幹部だけ
-  if (str_(req.requester) !== member && !mm.admin[member]) throw new Error('ほかの人の分は幹部だけが取り込めます');
-  const ss = ss_();
-  const day = str_(req.day);
-  if (daySheets_(ss).indexOf(day) < 0) throw new Error('日別シートが見つかりません: ' + day);
-  const who = str_(req.requester);
-  if (mm.names.indexOf(who) < 0) throw new Error('メンバー表にいない人です: ' + who);
-  const sh = ss.getSheetByName(day);
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    const lastCol = sh.getLastColumn();
-    const values = dayValues_(sh); // 「集計」の行の上まで
-    const F = fields_(values[0]);
-    if (F.place == null || F.circle == null) throw new Error(day + ' に「配置」「サークル名」の列が見つかりません');
-    const wc = F.m[who];
-    if (wc == null) throw new Error(`${day} に「${who}」の列がありません（メンバー追加で列を作ってください）`);
-
-    // 今あるサークル → 行番号（1始まり）の一覧
-    const byPlace = {}, byName = {};
-    for (let r = 1; r < values.length; r++) {
-      const p = placeKey_(values[r][F.place]), c = circleKey_(values[r][F.circle]);
-      if (p) (byPlace[p] = byPlace[p] || []).push(r + 1);
-      if (c) (byName[c] = byName[c] || []).push(r + 1);
-    }
-
-    const seen = {};
-    const added = [], existing = [], dupInCsv = [];
-    const paint = [], results = [];
-    (req.circles || []).forEach((x, i) => {
-      const place = str_(x.place), circle = str_(x.circle);
-      const pk = placeKey_(place), ck = circleKey_(circle);
-      if (!pk && !ck) { results.push({ i, result: 'error', reason: '配置もサークル名もない' }); return; }
-      if (!ck) { results.push({ i, result: 'error', reason: 'サークル名がない' }); return; }
-      const k = pk || ('#' + ck);
-      if (seen[k] || seen['#' + ck]) { dupInCsv.push(circle || place); results.push({ i, result: 'dup' }); return; }
-      seen[k] = 1; seen['#' + ck] = 1;
-      const rows = (pk && byPlace[pk]) || byName[ck] || null;
-      if (rows) { existing.push(circle || place); rows.forEach(r => paint.push(r)); results.push({ i, result: 'existing', row: rows[0] }); return; }
-      results.push({ i, result: 'added' });
-      added.push({ place, circle, hall: str_(x.hall) });
-    });
-
-    if (!req.dryRun) {
-      if (added.length) {
-        const start = addDayRows_(sh, added.length);
-        const col = (i, arr) => sh.getRange(start, i + 1, arr.length, 1).setValues(arr.map(v => [v]));
-        col(F.place, added.map(a => a.place));
-        col(F.circle, added.map(a => a.circle));
-        if (F.hall != null) col(F.hall, added.map(a => a.hall));
-        added.forEach((a, i) => paint.push(start + i));
-        let n = 0; results.forEach(r => { if (r.result === 'added') r.row = start + n++; });
-      }
-      // 依頼した人のセルを塗る（数量は入れない）
-      const uniq = [...new Set(paint)];
-      if (uniq.length) sh.getRangeList(uniq.map(r => colLetter_(wc + 1) + r)).setBackground(IMPORT_COLOR);
-    }
-    return { day, requester: who, results, added: added.map(a => a.circle || a.place), existing, dupInCsv, painted: !req.dryRun };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-/* ---------- 日別シートの行を足す（「集計」の行の上に） ---------- */
-// 最後のデータ行の下の空き行を使う。空き行は「集計」の直前に1行だけ残し（集計の数式の範囲がのびるように）、
-// 足りないぶんはその残した空き行の前に挿入する。数式（合計・必要金額など）は最後のデータ行と同じ形で入れる。
-// 戻り値：使える行の最初の行番号（1始まり）。そこから n 行が空いている
-// force：空き行があっても必ず n 行挿入する（スプシの「行を10追加」。押すたびに増える）
-function addDayRows_(sh, n, force) {
-  const all = sh.getDataRange().getValues();
-  const F = fields_(all[0]);
-  const end = sumRowIdx_(all);            // 「集計」の行（0始まり）。なければ -1
-  const limit = end < 0 ? all.length : end;
-  const has = r => [F.place, F.circle, F.item].some(c => c != null && str_(all[r][c]));
-  let lastData = 0;                       // 最後のデータ行（0始まり。0＝見出しだけ）
-  for (let r = 1; r < limit; r++) if (has(r)) lastData = r;
-  let start = lastData + 2;               // 書き始める行（1始まり）
-  if (end >= 0) {
-    const blanks = end - lastData - 1;    // データと「集計」のあいだの空き行
-    const usable = force ? 0 : Math.max(0, blanks - 1);
-    let added = 0;
-    if (n > usable) {
-      added = n - usable;
-      if (blanks >= 1) sh.insertRowsBefore(end, added);   // 残した空き行（＝集計の直前の行。1始まりで end 行目）の前に
-      else sh.insertRowsBefore(end + 1, added);           // 空き行がないときは「集計」の行の前に
-      if (force) start = blanks >= 1 ? end : end + 1;     // 挿入した行の先頭
-    }
-    extendSumRanges_(sh, lastData + 1, end + 1, end + 1 + added);
-  } else {
-    sh.insertRowsAfter(lastData + 1, n);
-  }
-  // 書式（罫線・文字・表示形式など）とプルダウン（入力規則）を、最後のデータ行からコピーする
-  if (lastData >= 1) copyRowFormat_(sh, F, lastData + 1, start, n);
-  // 数式を上の行（最後のデータ行）と同じ形で入れる。メンバー列・結果列・ID・配置・サークル名・ホールには入れない
-  if (lastData >= 1) {
-    const skip = {};
-    Object.keys(F.m).forEach(m => { if (F.m[m] != null) skip[F.m[m]] = 1; });
-    RESULT_KEYS.concat(['iid', 'place', 'circle', 'hall', 'item', 'price']).forEach(k => { if (F[k] != null) skip[F[k]] = 1; });
-    const lastCol = sh.getLastColumn();
-    const tpl = sh.getRange(lastData + 1, 1, 1, lastCol).getFormulasR1C1()[0];
-    tpl.forEach((f, i) => {
-      if (!f || skip[i]) return;
-      const rng = sh.getRange(start, i + 1, n, 1);
-      // 人が値を入れているセルがあれば、その列はさわらない
-      const cur = rng.getValues(), fs = rng.getFormulas();
-      if (cur.some((v, j) => v[0] !== '' && !fs[j][0])) return;
-      rng.setFormulasR1C1(cur.map(() => [f]));
-    });
-  }
-  return start;
-}
-
-// 行の書式をコピー：罫線・文字の大きさ・表示形式・揃え・プルダウン。
-// 背景色はコピーしない（配置の黄色＝シャッター、取り込みの青など、行ごとの意味がある色のため）。条件付き書式の範囲ものばす
-function copyRowFormat_(sh, F, tplRow, start, n) {
-  const cols = sh.getLastColumn();
-  const tpl = sh.getRange(tplRow, 1, 1, cols);
-  const dst = sh.getRange(start, 1, n, cols);
-  const bgs = dst.getBackgrounds();                        // 今の背景色はあとで戻す
-  tpl.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-  tpl.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
-  dst.setBackgrounds(bgs);
-  // 条件付き書式：最後のデータ行で終わっている範囲を、足した行の終わりまでのばす
-  const endRow = start + n - 1;
-  let changed = false;
-  const rules = sh.getConditionalFormatRules().map(rule => {
-    const rs = rule.getRanges();
-    const out = rs.map(r => {
-      const last = r.getLastRow();
-      if (r.getRow() <= tplRow && last >= tplRow && last < endRow) { changed = true; return sh.getRange(r.getRow(), r.getColumn(), endRow - r.getRow() + 1, r.getNumColumns()); }
-      return r;
-    });
-    return changed ? rule.copy().setRanges(out).build() : rule;
-  });
-  if (changed) sh.setConditionalFormatRules(rules);
-}
-
-// 集計の欄（終わりの行から下）の数式の範囲をのばす。
-// 例：=SUMPRODUCT(D2:D214,P2:P214) で 214 が最後のデータ行なら、行を足したあと D2:D(新しい終わりの行の1つ上) に。
-// のばすのは「最後のデータ行〜終わりの行の1つ上」で終わっている範囲だけ（ほかの範囲・1つのセルの参照はさわらない）
-//   lastRow1：足す前の最後のデータ行、oldEnd1：足す前の終わりの行、newEnd1：足したあとの終わりの行（どれも1始まり）
-function extendSumRanges_(sh, lastRow1, oldEnd1, newEnd1) {
-  const last = sh.getLastRow(), cols = sh.getLastColumn();
-  if (last < newEnd1 || lastRow1 < 2) return 0;
-  const rng = sh.getRange(newEnd1, 1, last - newEnd1 + 1, cols);
-  const fs = rng.getFormulas();
-  const to = newEnd1 - 1;
-  const re = /(\$?[A-Z]{1,3}\$?)(\d+)(\s*:\s*)(\$?[A-Z]{1,3}\$?)(\d+)/g;
-  let n = 0;
-  fs.forEach((row, i) => row.forEach((f, j) => {
-    if (!f) return;
-    // 別のシートを指す範囲（'シート名'!A1:B2）はさわらない
-    const g = f.replace(/('(?:[^']|'')*'|[^\s(),;:'!=+\-*\/&<>^]+)!(\$?[A-Z]{1,3}\$?\d+(?:\s*:\s*\$?[A-Z]{1,3}\$?\d+)?)/g, m => '\u0000' + encodeURIComponent(m) + '\u0000')
-      .replace(re, (m, c1, r1, colon, c2, r2) => {
-        const a = Number(r1), b = Number(r2);
-        if (a <= lastRow1 && b >= lastRow1 && b < oldEnd1 && b !== to) { n++; return `${c1}${r1}${colon}${c2}${to}`; }
-        return m;
-      })
-      .replace(/\u0000([^\u0000]*)\u0000/g, (m, x) => decodeURIComponent(x));
-    if (g !== f) sh.getRange(newEnd1 + i, j + 1).setFormula(g);
-  }));
-  return n;
-}
-
-/* ---------- スプシで行を足す：「集計」のすぐ上の「行を10追加」の行 ---------- */
-// upgradeSheet が、各日別シートの「＜集計＞」の行のすぐ上に1行入れて、A列に「行を10追加」、B列にチェックボックスを置き、
-// 編集のトリガー（onDaySheetEdit）を入れる。チェックを入れると、その行の上に ADD_ROWS 行足してチェックを外す
-const ADD_ROWS = 10;
-function setupAddRowBoxes_(ss) {
-  const trig = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'onDaySheetEdit');
-  if (!trig.some(t => t.getTriggerSourceId() === ss.getId())) ScriptApp.newTrigger('onDaySheetEdit').forSpreadsheet(ss).onEdit().create();
-  trig.filter(t => t.getTriggerSourceId() !== ss.getId()).forEach(t => ScriptApp.deleteTrigger(t)); // 前のスプシの分は消す
-  daySheets_(ss).forEach(name => {
-    const sh = ss.getSheetByName(name);
-    const all = sh.getDataRange().getValues();
-    let s = -1;
-    for (let r = 1; r < all.length; r++) if (isSumRow_(all[r])) { s = r; break; }
-    if (s < 0) return; // 「＜集計＞」の行がないシートには置かない
-    // 前の版で「集計」の右どなりに置いたチェックボックスを外す
-    const c = all[s].slice(0, 3).findIndex(v => SUM_MARK_.test(String(v).normalize('NFKC').trim())) + 1;
-    if (typeof all[s][c] === 'boolean') sh.getRange(s + 1, c + 1).removeCheckboxes().clearNote();
-    if (all.some(isAddRow_)) return; // もうある
-    sh.insertRowsBefore(s + 1, 1);
-    const row = s + 1; // 入れた行（1始まり）
-    sh.getRange(row, 1, 1, sh.getLastColumn()).clearContent().clearDataValidations().clearNote().setBackground(null);
-    sh.getRange(row, 1).setValue(`行を${ADD_ROWS}追加`).setFontWeight('bold');
-    sh.getRange(row, 2).insertCheckboxes().setValue(false).setNote(`チェックを入れると、この行の上に${ADD_ROWS}行追加します（合計などの数式もコピー）`);
-  });
-}
-// インストール型の編集トリガー（スプシを編集した人がだれでも動く。実行はトリガーを入れた人の権限）
-function onDaySheetEdit(e) {
-  try {
-    if (!e || !e.range || e.range.getColumn() !== 2 || String(e.value).toUpperCase() !== 'TRUE') return;
-    const sh = e.range.getSheet();
-    if (!DAY_SHEET_PATTERN.test(sh.getName())) return;
-    if (!isAddRow_(sh.getRange(e.range.getRow(), 1, 1, 1).getValues()[0])) return;
-    const lock = LockService.getScriptLock();
-    lock.waitLock(20000);
-    try { addDayRows_(sh, ADD_ROWS, true); } finally { lock.releaseLock(); }
-    // 行が増えたので、チェックボックスの行は下にずれている
-    const all = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
-    const r = all.findIndex((v, i) => i && isAddRow_(v));
-    if (r > 0) sh.getRange(r + 1, 2).setValue(false);
-    try { sh.getParent().toast(`${ADD_ROWS}行追加しました（書式・数式もコピー）`, '買い物アプリ', 3); } catch (x) {}
-  } catch (err) {
-    try { e.range.setValue(false); e.range.getSheet().getParent().toast('行を追加できませんでした：' + err.message, '買い物アプリ', 6); } catch (x) {}
-  }
-}
-
-// 手で実行：日別シートの「行を10追加」の上にある空き行に、最後のデータ行の書式・プルダウンをコピーし、
-// 集計の欄の数式の範囲ものばす（書式コピーが入る前の版で足した行を直すとき用。何度実行しても安全）
-function fixBlankRows() {
-  const ss = ss_();
-  daySheets_(ss).forEach(name => {
-    const sh = ss.getSheetByName(name);
-    const all = sh.getDataRange().getValues();
-    const end = sumRowIdx_(all);
-    if (end < 0) return;
-    const F = fields_(all[0]);
-    const has = r => [F.place, F.circle, F.item].some(c => c != null && str_(all[r][c]));
-    let lastData = 0;
-    for (let r = 1; r < end; r++) if (has(r)) lastData = r;
-    const n = end - lastData - 1;
-    if (lastData < 1 || n < 1) return;
-    copyRowFormat_(sh, F, lastData + 1, lastData + 2, n);
-    extendSumRanges_(sh, lastData + 1, end + 1, end + 1);
-    Logger.log(`${name}：${lastData + 2}〜${end}行目（${n}行）を直しました`);
-  });
-}

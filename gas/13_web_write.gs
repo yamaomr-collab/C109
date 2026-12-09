@@ -1,4 +1,4 @@
-/* ========== 書き込み ========== */
+/* ========== Webアプリ：書き込み（状況・価格・数量・移行など） ========== */
 
 function applyOps_(member, ops) {
   const lock = LockService.getScriptLock();
@@ -300,4 +300,3 @@ function prevDoneMinutes_(logSh, member, day, at) {
   if (e && e.at) { const t = new Date(e.at); if (t < at) return Math.round((at - t) / 60000); }
   return null;
 }
-
