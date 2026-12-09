@@ -188,6 +188,10 @@
   .regform input { width: 100%; margin-top: 4px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
   .regok { max-width: 340px; margin: 0 auto 8px; background: var(--panel); border: 1px solid var(--ok); border-radius: 12px; padding: 14px; line-height: 1.6; }
   .regid { font-size: 16px; color: var(--text); user-select: all; -webkit-user-select: all; cursor: pointer; }
+  .qwrap { position: relative; margin-top: 8px; }
+  .qwrap input { width: 100%; min-height: 44px; padding: 10px 44px 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; -webkit-appearance: none; appearance: none; }
+  .qwrap input::-webkit-search-cancel-button { display: none; }
+  .qwrap .qclear { position: absolute; right: 2px; top: 0; width: 44px; height: 44px; background: none; color: var(--sub); font-size: 16px; }
   .md a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
   .md a.glink { text-decoration: none; background: var(--panel2); border-radius: 8px; padding: 2px 8px; display: inline-block; margin: 2px 0; }
   .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
@@ -277,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v40'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v41'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -556,8 +560,9 @@ function mySorted(list) {
 }
 
 let lastRenderAt = 0;
-function render() {
+function render(keepQ) {
   lastRenderAt = Date.now();
+  const qa = document.activeElement && document.activeElement.id === 'qbox';
   if (guideEdit) syncEditor(); // 自動更新で書きかけが消えないように
   const app = document.getElementById('app');
   if (!token && !S) {
@@ -591,20 +596,7 @@ function render() {
   const { syncCls, syncTxt } = syncInfo();
 
   syncPhase();
-  let body = '';
-  if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
-  else if (view === 'handover') body = renderHandover();
-  else if (view === 'req') body = renderWishes() + renderRequests();
-  else if (view === 'oshi') body = renderOshiGallery();
-  else if (view === 'bank' || view === 'settle') body = renderBank('after');
-  else if (view === 'money') body = renderBank('morning');
-  else if (view === 'check') body = renderCheck();
-  else if (view === 'weather') body = renderWeather(false);
-  else if (view === 'rollcall') body = renderRollcall();
-  else if (view === 'desk') body = S.isAdmin ? renderDesk() : '<div class="empty">幹部のみ</div>';
-  else if (view === 'log') body = renderLog();
-  else if (view === 'people') body = renderPeople();
-  else body = renderItems();
+  const body = viewBody();
 
   const tabs = phaseTabs(phase);
   const nowPh = autoPhase();
@@ -620,6 +612,7 @@ function render() {
     <div class="row">
       ${tabs.map(([v, l]) => `<button class="chip ${view === v ? 'on' : ''}" onclick="setView('${v}')">${esc(l)}</button>`).join('')}
     </div>
+    ${searchBox()}
     ${['mine', 'team', 'all'].includes(view) ? `<div class="row">
       <button class="chip sm ${onlyOpen ? 'on' : ''}" onclick="onlyOpen=!onlyOpen;render()">${onlyOpen ? '✓ ' : ''}未完了のみ</button>
       <button class="chip sm" style="margin-left:auto" onclick="prefetchOshi()">📥 お品書きを端末に保存</button></div>` : ''}
@@ -627,9 +620,63 @@ function render() {
   <main id="list">${body}${verLine()}</main>
   ${renderBar()}`;
   document.getElementById('daySel').onchange = e => changeDay(e.target.value);
+  const qb = document.getElementById('qbox');
+  if (qb && (qa || keepQ)) { qb.focus(); const n = qb.value.length; try { qb.setSelectionRange(n, n); } catch (e) {} }
   if (sortMode) bindDrag();
 }
 
+function viewBody() {
+  let body = '';
+  if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
+  else if (view === 'handover') body = renderHandover();
+  else if (view === 'req') body = renderWishes() + renderRequests();
+  else if (view === 'oshi') body = renderOshiGallery();
+  else if (view === 'bank' || view === 'settle') body = renderBank('after');
+  else if (view === 'money') body = renderBank('morning');
+  else if (view === 'check') body = renderCheck();
+  else if (view === 'weather') body = renderWeather(false);
+  else if (view === 'rollcall') body = renderRollcall();
+  else if (view === 'desk') body = S.isAdmin ? renderDesk() : '<div class="empty">幹部のみ</div>';
+  else if (view === 'log') body = renderLog();
+  else if (view === 'people') body = renderPeople();
+  else body = renderItems();
+  return body;
+}
+
+/* ===== サークル名で探す（自分・チーム・全体・画像・依頼物） ===== */
+const SEARCH_VIEWS = ['mine', 'team', 'all', 'oshi', 'req'];
+let q = '', qComposing = false, qTimer = null;
+// ひらがな／カタカナ・全角／半角・大文字／小文字・空白の違いを気にせずに探す
+const normQ = t => String(t || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/\s+/g, '');
+const matchQ = it => !q || normQ([it.circle, it.place, it.item].join(' ')).includes(normQ(q));
+function searchBox() {
+  if (!SEARCH_VIEWS.includes(view) || sortMode) return '';
+  return `<div class="qwrap"><input id="qbox" type="search" enterkeyhint="search" placeholder="🔍 サークル名・配置・頒布物で探す" value="${esc(q)}"
+      oninput="onQ(this.value)" oncompositionstart="qComposing=true" oncompositionend="qComposing=false;onQ(this.value)">
+    ${q ? '<button class="qclear" onclick="clearQ()" aria-label="消す">✕</button>' : ''}</div>`;
+}
+// 入力中は一覧だけを描き直す（キーボードが閉じないように、入力欄はそのまま）
+function onQ(v) {
+  if (qComposing) return;
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => {
+    const had = !!q; q = v;
+    const el = document.getElementById('list');
+    if (!el || had !== !!q) return render(true);
+    el.innerHTML = viewBody() + verLine();
+  }, 120);
+}
+function clearQ() { q = ''; render(); }
+// 絞り込みで0件のとき：ほかの場所なら見つかるかを案内
+function qMiss() {
+  if (!q) return '';
+  const hit = S.items.filter(matchQ);
+  if (!hit.length) return `<div class="empty">「${esc(q)}」は、この日（${esc(String(S.day).split('_')[0])}）のリストにありません<br><small>ほかの日は、上の日付を切り替えて探してください</small></div>`;
+  const open = hit.filter(it => !isClosed(it));
+  const btn = view !== 'all' ? `<button class="chip" onclick="goToView('all')">全体で見る（${hit.length}件）</button>` : '';
+  const oo = onlyOpen && ['mine', 'team', 'all'].includes(view) && open.length < hit.length ? `<button class="chip" onclick="onlyOpen=false;render()">完了したものも出す</button>` : '';
+  return `<div class="empty">「${esc(q)}」は、${view === 'mine' ? '自分の担当' : view === 'team' ? 'チームの担当' : view === 'req' ? '自分の依頼' : view === 'oshi' ? '画像のある中' : 'この表示'}にはありません<br><div style="display:flex;gap:6px;justify-content:center;margin-top:10px;flex-wrap:wrap">${btn}${oo}</div></div>`;
+}
 function syncInfo() {
   const stale = lastSync && Date.now() - lastSync > 120000;
   const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine || stale ? 'off' : '');
@@ -708,7 +755,7 @@ function renderShutterBoard() {
 }
 
 function renderItems() {
-  let list = S.items.slice();
+  let list = S.items.filter(matchQ);
   if (view === 'mine') list = list.filter(it => owner(it) === S.me);
   if (view === 'team') list = list.filter(it => teamOf(owner(it)) === myTeam());
   if (onlyOpen && !sortMode) list = list.filter(it => !isClosed(it));
@@ -719,9 +766,10 @@ function renderItems() {
       <div class="team" style="margin-bottom:8px">comiket-route（非公式のルート作成ツール）で最短ルートを作って、その順番を取り込めます</div>
       <div class="grid" style="margin-top:0"><button class="btn" onclick="copyForRoute()">① 配置をコピーして<br>サイトを開く</button>
       <button class="btn pri" onclick="openRouteImport()">② 書き出した結果を<br>貼り付けて並べる</button></div></div>` : '';
+  if (!list.length && q) return qMiss();
   if (!list.length) return routeTools + (view === 'mine' && !sortMode ? renderMyShutter() + reportCard(true) : '') + '<div class="empty">表示するものがありません</div>';
   if (sortMode && view === 'mine') return routeTools + list.map(card).join('');
-  const shutTop = view === 'mine' && !sortMode ? renderMyShutter() + reportCard(true) : '';
+  const shutTop = view === 'mine' && !sortMode && !q ? renderMyShutter() + reportCard(true) : '';
   if (view === 'team') {
     // メンバーごとにまとめる
     const by = {};
@@ -1056,7 +1104,7 @@ function renderHandover() {
 /* ===== 天気（東京ビッグサイト周辺。Open-Meteo の無料予報、APIキー不要） ===== */
 const WX = { lat: 35.6340, lon: 139.7904, place: '国際展示場駅' };
 // 動作確認用：この日の天気を一番上に「デモ」として出す（本番前に null にする）
-const WX_DEMO = '2026-12-25';
+const WX_DEMO = '2026-12-20';
 const WCODE = { 0: ['☀️', '快晴'], 1: ['🌤️', '晴れ'], 2: ['⛅', '晴れ時々くもり'], 3: ['☁️', 'くもり'], 45: ['🌫️', '霧'], 48: ['🌫️', '霧'],
   51: ['🌦️', '霧雨'], 53: ['🌦️', '霧雨'], 55: ['🌦️', '霧雨'], 56: ['🌧️', '着氷性の霧雨'], 57: ['🌧️', '着氷性の霧雨'],
   61: ['🌧️', '小雨'], 63: ['🌧️', '雨'], 65: ['🌧️', '強い雨'], 66: ['🌧️', '冷たい雨'], 67: ['🌧️', '冷たい雨'],
@@ -1256,7 +1304,7 @@ function oshiGroups() {
   return Object.values(g).sort((a, b) => (a.hall || '').localeCompare(b.hall || '', 'ja') || a.place.localeCompare(b.place, 'ja'));
 }
 function oshiFilter(all) {
-  return all.filter(g => (oshiHall === 'all' || g.hall === oshiHall)
+  return all.filter(g => (!q || g.items.some(matchQ)) && (oshiHall === 'all' || g.hall === oshiHall)
     && (oshiScope === 'all'
       || (oshiScope === 'mine' && g.items.some(it => owner(it) === S.me))
       || (oshiScope === 'req' && g.items.some(it => (it.req || {})[S.me] > 0))));
@@ -1286,6 +1334,7 @@ function renderOshiGallery() {
   const myW = new Set(((S.wishes) || []).filter(w => w.member === S.me && w.status === '申請中').map(w => w.row));
   const bmLink = `<div class="team" style="margin:-2px 2px 8px">📥 Webカタログのお品書きは <a href="bookmarklet.html" target="_blank" style="color:var(--accent)">取り込みボタン</a> でワンクリック追加（PC）</div>`;
   const dl = S.wishDeadline ? `<div class="team" style="margin:-4px 2px 8px;${wishClosed() ? 'color:var(--warn)' : ''}">🙋 欲しい！の受付：${dlText()} まで${wishClosed() ? '（締め切りました）' : ''}</div>` : '';
+  if (!list.length && q) return adminBtn + chips + qMiss();
   if (!list.length) return adminBtn + chips + `<div class="empty">${oshiScope === 'mine' ? '自分の担当' : oshiScope === 'req' ? '自分の依頼' : 'この条件'}のサークルには、まだ画像がありません</div>`;
   return adminBtn + chips + dl + bmLink + `<div class="ogrid">${list.map(g => {
     const mine = g.items.some(it => (it.req || {})[S.me] > 0);
@@ -1409,7 +1458,8 @@ const unitPrice = it => priceOf(it);
 function myRequests() { return S.items.filter(it => (it.req || {})[S.me] > 0); }
 let reqFilter = 'open';
 function renderRequests() {
-  const mine = myRequests();
+  const mine = myRequests().filter(matchQ);
+  if (!mine.length && q) return qMiss();
   if (!mine.length) return '<div class="empty">この日に依頼しているものはありません</div>';
   // 誰が何サークル代行してくれるか（自分で買う分は除く）
   const by = {};
