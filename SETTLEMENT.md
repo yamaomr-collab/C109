@@ -20,14 +20,14 @@
 
 ```
 =LET(
-  sh, '1日目_29日(火)'!$A$1:$AZ$400,
-  h, CHOOSEROWS(sh, 1),
-  d, DROP(sh, 1),
+  h, '1日目_29日(火)'!$A$1:$AZ$1,
+  d, '1日目_29日(火)'!$A$2:$AZ$400,
   blank, MAKEARRAY(ROWS(d), 1, LAMBDA(i, j, "")),
   col, LAMBDA(name, IFERROR(CHOOSECOLS(d, MATCH(name, h, 0)), blank)),
+  num, LAMBDA(x, IFERROR(x * 1, 0)),
   buyerCol, CHOOSECOLS(d, MATCH(TRUE, ARRAYFORMULA(LEFT(h, 5) = "当日買う人"), 0)),
   buyer, MAP(buyerCol, col("移行先"), LAMBDA(b, t, IF(t <> "", t, b))),
-  price, MAP(col("価格"), col("実際の価格"), LAMBDA(p, a, IF(a <> "", N(a), N(p)))),
+  price, MAP(col("価格"), col("実際の価格"), LAMBDA(p, a, IF(a <> "", num(a), num(p)))),
   st, col("状況"),
   al, col("内訳"),
   reqs, $B$4:$B$14,
@@ -36,11 +36,14 @@
     who, INDEX(reqs, r),
     q, MAP(st, col(who), al, LAMBDA(s, n, a,
       IF(OR(s = "完売", s = "買わない"), 0,
-      IF(s = "一部", IFERROR(VALUE(REGEXEXTRACT(a, """" & who & """:(\d+)")), 0), N(n))))),
+      IF(s = "一部", IFERROR(VALUE(REGEXEXTRACT(a, """" & who & """:(\d+)")), 0), num(n))))),
     SUMPRODUCT((buyer = INDEX(buyers, 1, c)) * price * q)
   )))
 )
 ```
+
+- 日別シートが400行を超えたら `$AZ$400` を増やす
+- Googleスプシでは `DROP` が使えない（#NAME?）、`MAP` の中の `N()` は #N/A になるので使わない
 
 ## C21（先払い金。右へ N21 までコピー）
 
@@ -51,3 +54,9 @@
 ```
 
 差分（22行目）の式 `=C19-(C20-C21)` はそのまま。プラス＝銀行から受け取る、マイナス＝銀行に払う。
+
+## 動作確認（2026/12/9・試作スプシ「1日目_精算」）
+
+- 今の1日目のデータで、立替 やま ¥94,400／銀閣 ¥108,100／がが ¥97,200／きつね ¥4,500（移行先・実際の価格の反映。旧式は やま ¥97,800・きつね ¥0）。Pythonでの手計算と一致
+- 1行を一時的に「完売」→ その分が0円、「一部」＋内訳 `{"がが":1}` → 内訳の数で計算（確認後に元に戻した）
+- 銀行授受に先払い（確認済み ¥10,000・取消 ¥5,000）を一時的に入れて、C21 が ¥10,000（取消は除く）になることを確認（確認後に削除）
