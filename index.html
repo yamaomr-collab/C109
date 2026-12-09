@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v48'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v49'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -835,9 +835,10 @@ function renderGuides() {
       <div class="team" style="margin:-2px 2px 8px">本文には <b>[表示名](https://…)</b> でリンク、<b>[[ページ名]]</b> でほかの案内へのリンクを書けます</div>
       <div class="grouphead">幹部用</div>
       ${regPending().length ? `<button class="gcard" onclick="openRegs()"><span class="gi">🆕</span><span><b>登録待ち ${regPending().length}人</b><br><span class="team">${esc(regPending().map(r => r.name).join('、'))}</span></span><span class="ga">›</span></button>` : ''}
-      <button class="gcard" onclick="openCsvImport()"><span class="gi">📄</span><span><b>買いたいサークルリスト（CSV）を取り込む</b><br><span class="team">重複は除いて日別シートに追加。依頼した人のセルを塗る（数量は空のまま）</span></span><span class="ga">›</span></button>
       <button class="gcard" onclick="reloadMembers()"><span class="gi">🔄</span><span><b>メンバー表を読み直す</b><br><span class="team">「メンバー」シートを直したあとに（ふだんは2分以内に自動で反映）</span></span><span class="ga">›</span></button>` : '') +
-    `<div class="grouphead">送る</div>
+    `<div class="grouphead">取り込む</div>
+     <button class="gcard" onclick="openCsvImport()"><span class="gi">📄</span><span><b>買いたいサークルリスト（CSV）を取り込む</b><br><span class="team">Webカタログのお気に入りCSVから、色を選んで買い物リストに追加（数量は空のまま）</span></span><span class="ga">›</span></button>
+     <div class="grouphead">送る</div>
      <button class="gcard" onclick="openPost('反省点')"><span class="gi">💬</span><b>反省点を送る</b><span class="ga">›</span></button>
      <button class="gcard" onclick="openPost('トラブル')"><span class="gi">🚨</span><b>トラブルを報告</b><span class="team" style="margin-left:6px">Discordにも流れます</span><span class="ga">›</span></button>`;
 }
@@ -979,9 +980,10 @@ async function decideReg(i, dismiss) {
     toast(dismiss ? '見送りました' : `${j.linked} として登録しました`); S.hash = null; await refresh(); openRegs();
   } catch (e) { toast(e.message === 'unknown_action' ? 'サーバー（GAS）が古いです。Code.gs を貼り替えてデプロイしてください' : '登録できませんでした：' + e.message); }
 }
-/* ===== 幹部用：買いたいサークルリスト（CSV）の取り込み ===== */
-// Webカタログのお気に入りCSV（「Circle,」で始まる行）か、見出しに「配置」「サークル名」がある表に対応
-let csvImp = null; // { who, files:[名前], circles:[{place, circle, hall, dayIdx}], plan:[{day, res}] }
+/* ===== 買いたいサークルリスト（CSV）の取り込み（だれでも。ほかの人の分は幹部だけ） ===== */
+// 流れ：①人とCSVを選ぶ → ②取り込む色を選ぶ（C列の色番号） → ③取り込むサークルの確認 → ④結果（新規登録／登録済み／エラー）
+// 読めるCSV：Webカタログのお気に入りCSV（「Circle,」の行と「Color,」の行）か、見出しに「配置」「サークル名」がある表
+let csvImp = null;
 function parseCsvText(text) {
   const rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -1011,98 +1013,123 @@ function csvDayIdx(v) {
   if (m) { const i = days.findIndex(d => d.indexOf('(' + m[1] + ')') >= 0 || d.indexOf('（' + m[1] + '）') >= 0); if (i >= 0) return i; }
   return null;
 }
+// → { circles:[{place, circle, hall, dayIdx, color}], colors:{番号:{hex, label}} }
 function csvCircles(text) {
   const rows = parseCsvText(text);
-  const out = [];
+  const out = [], colors = {};
   const z = v => String(v == null ? '' : v).normalize('NFKC').trim();
   if (rows.some(r => z(r[0]) === 'Circle')) {
-    // Webカタログ：Circle,シリアル,色,ページ,カット,曜日,地区,ブロック,スペース番号,ジャンル,サークル名,読み,執筆者,…,スペース番号補助(0=a,1=b)
+    // Webカタログ：Color,番号,色(RRGGBB),…,説明 ／ Circle,シリアル,色番号(C列),ページ,カット,曜日,地区,ブロック,スペース番号,ジャンル,サークル名,読み,執筆者,…,スペース番号補助(0=a,1=b)
+    rows.filter(r => z(r[0]) === 'Color').forEach(r => {
+      const hex = z(r[2]).replace(/^#/, '');
+      colors[z(r[1])] = { hex: /^[0-9a-f]{6}$/i.test(hex) ? '#' + hex : '', label: z(r[4]) };
+    });
     rows.filter(r => z(r[0]) === 'Circle').forEach(r => {
       const block = z(r[7]), no = z(r[8]), sub = z(r[21]);
       const ab = sub === '0' ? 'a' : sub === '1' ? 'b' : /^[ab]$/i.test(sub) ? sub.toLowerCase() : '';
       const place = block && no ? `${block}-${no.padStart(2, '0')}${ab}` : '';
-      out.push({ place, circle: z(r[10]), hall: z(r[6]), dayIdx: csvDayIdx(r[5]) });
+      out.push({ place, circle: z(r[10]), hall: z(r[6]), dayIdx: csvDayIdx(r[5]), color: z(r[2]) || 'なし' });
     });
-    return out;
+    return { circles: out, colors };
   }
-  // 見出しのある表：配置（スペース）・サークル名・ホール（地区）・日（曜日）
+  // 見出しのある表：配置（スペース）・サークル名・ホール（地区）・日（曜日）・色
   const hi = rows.findIndex(r => r.some(c => /サークル名?/.test(z(c))));
-  if (hi < 0) return out;
+  if (hi < 0) return { circles: out, colors };
   const h = rows[hi].map(z);
   const col = re => h.findIndex(x => re.test(x));
-  const cP = col(/^(配置|スペース)/), cC = col(/^サークル(名)?$|^サークル名/), cH = col(/^(ホール|地区)/), cD = col(/^(日|曜日|参加日)/);
+  const cP = col(/^(配置|スペース)/), cC = col(/^サークル(名)?$|^サークル名/), cH = col(/^(ホール|地区)/), cD = col(/^(日|曜日|参加日)/), cK = col(/^(色|チェック色)/);
   rows.slice(hi + 1).forEach(r => {
     const circle = cC >= 0 ? z(r[cC]) : '', place = cP >= 0 ? z(r[cP]) : '';
     if (!circle && !place) return;
-    out.push({ place, circle, hall: cH >= 0 ? z(r[cH]) : '', dayIdx: cD >= 0 ? csvDayIdx(r[cD]) : null });
+    out.push({ place, circle, hall: cH >= 0 ? z(r[cH]) : '', dayIdx: cD >= 0 ? csvDayIdx(r[cD]) : null, color: (cK >= 0 && z(r[cK])) || 'なし' });
   });
-  return out;
+  return { circles: out, colors };
 }
 function openCsvImport() {
-  csvImp = { who: '', files: [], circles: [], plan: null, unknownTo: S.days.indexOf(S.day) };
+  csvImp = { step: 1, who: S.me, files: [], circles: [], colors: {}, pick: {}, unknownTo: Math.max(0, S.days.indexOf(S.day)), result: null, busy: false };
   renderCsvImport();
 }
+const csvColorNums = () => [...new Set(csvImp.circles.map(x => x.color))].sort((a, b) => (Number(a) || 99) - (Number(b) || 99) || String(a).localeCompare(b));
+const csvSwatch = n => { const c = csvImp.colors[n] || {}; return `<span style="display:inline-block;width:18px;height:18px;border-radius:5px;vertical-align:-4px;border:1px solid var(--line);background:${esc(c.hex || 'transparent')}"></span>`; };
+const csvColorName = n => n === 'なし' ? '色なし' : `色${esc(n)}${csvImp.colors[n] && csvImp.colors[n].label ? '（' + esc(csvImp.colors[n].label) + '）' : ''}`;
+const csvSelected = () => csvImp.circles.filter(x => csvImp.pick[x.color]);
+const csvDayOf = x => S.days[x.dayIdx == null ? csvImp.unknownTo : x.dayIdx];
+const csvRowHtml = (x, extra) => `<div class="bankrow"><span>${esc(x.place || '（配置なし）')}　<b>${esc(x.circle || '（サークル名なし）')}</b>${extra || ''}</span></div>`;
 function renderCsvImport() {
   const c = csvImp; if (!c) return;
-  const byDay = {};
-  c.circles.forEach(x => { const d = x.dayIdx == null ? 'unknown' : x.dayIdx; byDay[d] = (byDay[d] || 0) + 1; });
-  const dayRows = S.days.map((d, i) => byDay[i] ? `<div class="bankrow"><span>${esc(d)}</span><b>${byDay[i]}件</b></div>` : '').join('') +
-    (byDay.unknown ? `<div class="bankrow"><span style="color:var(--warn)">日が分からない ${byDay.unknown}件 →</span>
-      <select onchange="csvImp.unknownTo=Number(this.value);csvImp.plan=null;renderCsvImport()">${S.days.map((d, i) => `<option value="${i}" ${i === c.unknownTo ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : '');
-  const plan = c.plan ? c.plan.map(p => `<div class="ho" style="margin-top:8px"><div class="hh">${esc(p.day)}</div><div style="padding:8px 12px">
-      <div class="bankrow"><span>新しく追加</span><b>${p.res.added.length}件</b></div>
-      <div class="bankrow"><span>すでにシートにある（塗るだけ）</span><b>${p.res.existing.length}件</b></div>
-      ${p.res.dupInCsv.length ? `<div class="bankrow"><span>CSVの中で重複（除外）</span><b>${p.res.dupInCsv.length}件</b></div>` : ''}
-      ${p.res.added.length ? `<details><summary class="team">追加するサークル</summary><div class="team">${p.res.added.map(esc).join('、')}</div></details>` : ''}
-      ${p.res.existing.length ? `<details><summary class="team">すでにあるサークル</summary><div class="team">${p.res.existing.map(esc).join('、')}</div></details>` : ''}
-    </div></div>`).join('') : '';
-  showSheet(`<div class="act"><h3>📄 買いたいサークルリストを取り込む</h3>
-    <div class="item">Webカタログのお気に入りCSV（または「配置」「サークル名」の見出しがある表）を取り込みます。すでに日別シートにあるサークルは追加せず、依頼した人の列のセルを塗るだけです。数量は空のままなので、本人に入れてもらってください。</div>
-    <div class="field"><select id="ciWho" onchange="csvImp.who=this.value;csvImp.plan=null;renderCsvImport()">
-      <option value="">依頼した人を選ぶ</option>${S.members.map(m => `<option ${m === c.who ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
-    <div class="field"><input type="file" accept=".csv,text/csv,text/plain" multiple onchange="csvPick(this.files)"></div>
-    ${c.files.length ? `<div class="team">${c.files.map(esc).join('、')}：${c.circles.length}件</div>${dayRows}` : ''}
-    ${plan}
-    <div class="grid3 abtn" style="grid-template-columns:1fr 1fr;margin-top:10px">
-      <button class="btn" onclick="csvCheck()" ${c.who && c.circles.length ? '' : 'disabled'}>確認する</button>
-      <button class="btn pri" onclick="csvRun()" ${c.plan ? '' : 'disabled'}>取り込む</button></div></div>`);
+  const head = `<h3>📄 買いたいサークルリストを取り込む</h3><div class="team" style="margin-bottom:8px">${['①CSV', '②色', '③確認', '④結果'].map((t, i) => i + 1 === c.step ? `<b style="color:var(--accent)">${t}</b>` : t).join('　›　')}</div>`;
+  let body = '';
+  if (c.step === 1) {
+    body = `<div class="item">Webカタログで書き出したお気に入りCSVを選んでください。すでに買い物リストにあるサークルは追加せず、選んだ人のセルを塗るだけです。数量は空のままなので、あとで入れてください。</div>
+      <label class="team">だれの分？</label>
+      ${S.isAdmin ? `<div class="field"><select class="daysel" style="width:100%" onchange="csvImp.who=this.value">
+        ${S.members.map(m => `<option ${m === c.who ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>`
+      : `<div style="margin:2px 2px 10px"><b>${esc(S.me)}</b><div class="team">自分の分だけ取り込めます（ほかの人の分は幹部が取り込みます）</div></div>`}
+      <div class="field"><input type="file" accept=".csv,text/csv,text/plain" multiple onchange="csvPick(this.files)"></div>`;
+  } else if (c.step === 2) {
+    const nums = csvColorNums();
+    body = `<div class="item">${esc(c.files.join('、'))}：${c.circles.length}件。取り込む色を選んでください。</div>
+      <div class="ho">${nums.map(n => { const k = c.circles.filter(x => x.color === n).length;
+        return `<label class="hi" style="align-items:center;gap:10px"><input type="checkbox" ${c.pick[n] ? 'checked' : ''} onchange="csvImp.pick['${esc(n)}']=this.checked;renderCsvImport()" style="width:22px;height:22px">
+          ${csvSwatch(n)}<span style="flex:1">${csvColorName(n)}</span><b>${k}件</b></label>`; }).join('')}</div>
+      <div class="grid3 abtn" style="grid-template-columns:1fr 1fr;margin-top:10px">
+        <button class="btn" onclick="csvImp.step=1;renderCsvImport()">‹ 戻る</button>
+        <button class="btn pri" onclick="csvImp.step=3;renderCsvImport()" ${csvSelected().length ? '' : 'disabled'}>次へ（${csvSelected().length}件）</button></div>`;
+  } else if (c.step === 3) {
+    const sel = csvSelected();
+    const unknown = sel.filter(x => x.dayIdx == null).length;
+    const groups = S.days.map(d => ({ d, list: sel.filter(x => csvDayOf(x) === d) })).filter(g => g.list.length);
+    body = `<div class="item"><b>${esc(c.who)}</b> さんの分として、次の${sel.length}件を取り込みます。内容を確認してください。</div>
+      ${unknown ? `<div class="bankrow"><span style="color:var(--warn)">日が分からない ${unknown}件 →</span>
+        <select class="daysel" onchange="csvImp.unknownTo=Number(this.value);renderCsvImport()">${S.days.map((d, i) => `<option value="${i}" ${i === c.unknownTo ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : ''}
+      ${groups.map(g => `<div class="ho" style="margin-top:8px"><div class="hh">${esc(g.d)}<span class="cnt">${g.list.length}件</span></div>
+        <div style="padding:4px 12px;max-height:40vh;overflow:auto">${g.list.map(x => csvRowHtml(x, ' ' + csvSwatch(x.color))).join('')}</div></div>`).join('')}
+      <div class="grid3 abtn" style="grid-template-columns:1fr 1fr;margin-top:10px">
+        <button class="btn" onclick="csvImp.step=2;renderCsvImport()" ${c.busy ? 'disabled' : ''}>‹ 戻る</button>
+        <button class="btn pri" onclick="csvRun()" ${c.busy ? 'disabled' : ''}>${c.busy ? '取り込み中…' : 'この内容で取り込む'}</button></div>`;
+  } else {
+    const r = c.result;
+    const sec = (title, list, color) => `<div class="ho" style="margin-top:8px"><div class="hh" style="${color ? 'color:' + color : ''}">${title}<span class="cnt">${list.length}件</span></div>
+      ${list.length ? `<div style="padding:4px 12px;max-height:30vh;overflow:auto">${list.map(x => csvRowHtml(x.c, `<span class="team">　${esc(String(x.day).split('_')[0])}${x.reason ? '・' + esc(x.reason) : ''}</span>`)).join('')}</div>` : ''}</div>`;
+    body = `<div class="item"><b>${esc(c.who)}</b> さんの分の取り込みが終わりました。</div>
+      ${sec('🆕 新規登録', r.added, 'var(--ok)')}${sec('✅ すでに登録済み（セルを塗りました）', r.existing)}${sec('⚠️ エラー', r.errors, 'var(--ng)')}
+      <button class="btn pri" style="width:100%;margin-top:10px" onclick="closeSheet();csvImp=null">閉じる</button>`;
+  }
+  showSheet(`<div class="act">${head}${body}</div>`);
 }
 async function csvPick(files) {
-  const c = csvImp; c.files = []; c.circles = []; c.plan = null;
-  for (const f of files) { c.files.push(f.name); c.circles.push(...csvCircles(await readCsvFile(f))); }
-  if (!c.circles.length) toast('サークルが読み取れませんでした（CSVの形を確認してください）');
+  const c = csvImp; c.files = []; c.circles = []; c.colors = {}; c.pick = {};
+  for (const f of files) { const r = csvCircles(await readCsvFile(f)); c.files.push(f.name); c.circles.push(...r.circles); Object.assign(c.colors, r.colors); }
+  if (!c.circles.length) { toast('サークルが読み取れませんでした（CSVの形を確認してください）'); return renderCsvImport(); }
+  const nums = csvColorNums();
+  if (nums.length === 1) c.pick[nums[0]] = true; // 色が1つだけなら選ぶ必要なし
+  c.step = nums.length === 1 ? 3 : 2;
   renderCsvImport();
-}
-function csvGroups() {
-  const g = {};
-  csvImp.circles.forEach(x => { const i = x.dayIdx == null ? csvImp.unknownTo : x.dayIdx; const d = S.days[i]; if (d) (g[d] = g[d] || []).push(x); });
-  return g;
-}
-async function csvSend(dryRun) {
-  const out = [];
-  for (const [day, circles] of Object.entries(csvGroups())) {
-    const res = await api({ action: 'importCircles', day, requester: csvImp.who, dryRun, circles: circles.map(({ place, circle, hall }) => ({ place, circle, hall })) });
-    out.push({ day, res });
-  }
-  return out;
-}
-async function csvCheck() {
-  if (!navigator.onLine) return toast('オフラインです');
-  toast('確認中…');
-  try { csvImp.plan = await csvSend(true); renderCsvImport(); }
-  catch (e) { toast(e.message === 'unknown_action' ? 'サーバー（GAS）が古いです。Code.gs を貼り替えてデプロイしてください' : '確認できませんでした：' + e.message); }
 }
 async function csvRun() {
   if (!navigator.onLine) return toast('オフラインです');
-  const n = csvImp.plan.reduce((a, p) => a + p.res.added.length, 0);
-  if (!confirm(`${csvImp.who} さんの分として、${n}件のサークルを日別シートに追加し、セルを塗ります。よろしいですか？`)) return;
-  toast('取り込み中…');
-  try {
-    const r = await csvSend(false);
-    closeSheet(); csvImp = null;
-    toast(`取り込みました（追加 ${r.reduce((a, p) => a + p.res.added.length, 0)}件・既存 ${r.reduce((a, p) => a + p.res.existing.length, 0)}件）`);
-    S.hash = null; await refresh();
-  } catch (e) { toast('取り込めませんでした：' + e.message); }
+  const c = csvImp; c.busy = true; renderCsvImport();
+  const res = { added: [], existing: [], errors: [] };
+  const sel = csvSelected();
+  for (const d of S.days) {
+    const list = sel.filter(x => csvDayOf(x) === d);
+    if (!list.length) continue;
+    try {
+      const j = await api({ action: 'importCircles', day: d, requester: c.who, circles: list.map(({ place, circle, hall }) => ({ place, circle, hall })) });
+      (j.results || []).forEach(r => {
+        const x = { c: list[r.i], day: d };
+        if (r.result === 'added') res.added.push(x);
+        else if (r.result === 'existing') res.existing.push(x);
+        else if (r.result === 'dup') res.existing.push(Object.assign(x, { reason: 'CSVの中で重複' }));
+        else res.errors.push(Object.assign(x, { reason: r.reason || '' }));
+      });
+    } catch (e) {
+      const reason = e.message === 'unknown_action' ? 'サーバー（GAS）が古い（幹部に連絡）' : e.message;
+      list.forEach(x => res.errors.push({ c: x, day: d, reason }));
+    }
+  }
+  c.busy = false; c.result = res; c.step = 4; renderCsvImport();
+  if (S) { S.hash = null; refresh(); }
 }
 
 async function reloadMembers() {

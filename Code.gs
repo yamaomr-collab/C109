@@ -2469,7 +2469,9 @@ const DEFAULT_GUIDES = [
 // ・新しいサークルは、最後の行の下に行を挿入して 配置・サークル名・ホール を書く（頒布物・価格・数量は空のまま）
 //   「合計」「必要金額」などの数式は、すぐ上の行と同じ形で入れる
 // ・依頼した人の列のセル（そのサークルの行すべて）を塗る。数量は入れない
+// ・自分の分はだれでも取り込める。ほかの人の分は幹部だけ
 // dryRun のときは、数えるだけでシートは変えない
+// 返す results：送られた順に { i, result: 'added'（新規登録）| 'existing'（登録済み）| 'dup'（CSVの中で重複）| 'error', reason }
 
 const IMPORT_COLOR = '#cfe2f3'; // 取り込みで塗るセルの色（薄い青）
 
@@ -2481,7 +2483,8 @@ function circleKey_(c) { return String(c || '').normalize('NFKC').replace(/\s/g,
 
 function importCircles_(member, req) {
   const mm = memberMap_();
-  if (!mm.admin[member]) throw new Error('幹部のみ操作できます');
+  // 自分の分はだれでも。ほかの人の分は幹部だけ
+  if (str_(req.requester) !== member && !mm.admin[member]) throw new Error('ほかの人の分は幹部だけが取り込めます');
   const ss = ss_();
   const day = str_(req.day);
   if (daySheets_(ss).indexOf(day) < 0) throw new Error('日別シートが見つかりません: ' + day);
@@ -2511,16 +2514,18 @@ function importCircles_(member, req) {
 
     const seen = {};
     const added = [], existing = [], dupInCsv = [];
-    const paint = [];
-    (req.circles || []).forEach(x => {
+    const paint = [], results = [];
+    (req.circles || []).forEach((x, i) => {
       const place = str_(x.place), circle = str_(x.circle);
       const pk = placeKey_(place), ck = circleKey_(circle);
-      if (!pk && !ck) return;
+      if (!pk && !ck) { results.push({ i, result: 'error', reason: '配置もサークル名もない' }); return; }
+      if (!ck) { results.push({ i, result: 'error', reason: 'サークル名がない' }); return; }
       const k = pk || ('#' + ck);
-      if (seen[k] || (ck && seen['#' + ck])) { dupInCsv.push(circle || place); return; }
-      seen[k] = 1; if (ck) seen['#' + ck] = 1;
-      const rows = (pk && byPlace[pk]) || (ck && byName[ck]) || null;
-      if (rows) { existing.push(circle || place); rows.forEach(r => paint.push(r)); return; }
+      if (seen[k] || seen['#' + ck]) { dupInCsv.push(circle || place); results.push({ i, result: 'dup' }); return; }
+      seen[k] = 1; seen['#' + ck] = 1;
+      const rows = (pk && byPlace[pk]) || byName[ck] || null;
+      if (rows) { existing.push(circle || place); rows.forEach(r => paint.push(r)); results.push({ i, result: 'existing', row: rows[0] }); return; }
+      results.push({ i, result: 'added' });
       added.push({ place, circle, hall: str_(x.hall) });
     });
 
@@ -2543,12 +2548,13 @@ function importCircles_(member, req) {
           });
         }
         added.forEach((a, i) => paint.push(start + i));
+        let n = 0; results.forEach(r => { if (r.result === 'added') r.row = start + n++; });
       }
       // 依頼した人のセルを塗る（数量は入れない）
       const uniq = [...new Set(paint)];
       if (uniq.length) sh.getRangeList(uniq.map(r => colLetter_(wc + 1) + r)).setBackground(IMPORT_COLOR);
     }
-    return { day, requester: who, added: added.map(a => a.circle || a.place), existing, dupInCsv, painted: !req.dryRun };
+    return { day, requester: who, results, added: added.map(a => a.circle || a.place), existing, dupInCsv, painted: !req.dryRun };
   } finally {
     lock.releaseLock();
   }
