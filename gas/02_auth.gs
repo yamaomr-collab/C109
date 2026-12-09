@@ -82,8 +82,8 @@ function memberCols_(header) {
   if (c.name == null) c.name = 0;
   return c;
 }
-// チーム欄の「N/A」「#N/A」「-」「なし」は、チームなし
-const noTeam_ = t => !t || /^(#?N\/?A|-|－|ー|なし|無し)$/i.test(t);
+// チーム欄の「無所属」「N/A」「#N/A」「-」「なし」は、チームなし（参加はする）
+const noTeam_ = t => !t || /^(#?N\/?A|-|－|ー|なし|無し|無所属|むしょぞく)$/i.test(String(t).normalize('NFKC').trim());
 function memberMap_() {
   const cache = CacheService.getScriptCache();
   const c = cache.get('members');
