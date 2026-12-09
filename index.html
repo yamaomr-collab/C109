@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v46'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v47'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -1627,8 +1627,8 @@ function renderDesk() {
   const rows = M.rows || [];
   const done = rows.filter(r => r.done), todo = rows.filter(r => !r.done);
   const expect = rows.reduce((a, r) => a + r.kanpa, 0), got = done.reduce((a, r) => a + r.kanpa, 0);
-  const passCnt = {};
-  rows.forEach(r => { const k = r.pass || '未設定'; passCnt[k] = passCnt[k] || { all: 0, done: 0 }; passCnt[k].all++; if (r.done) passCnt[k].done++; });
+  const dup = passDup(rows);
+  const staffN = rows.filter(r => /スタッフ/.test(r.pass)).length, unsetN = rows.filter(r => !r.pass).length;
   const w = M.wallet;
   const head = `<div class="ho"><div class="hh">👛 カンパ財布<span class="cnt">${esc(String(S.day).split('_')[0])}の出入り ${w.today >= 0 ? '+' : '−'}${yen(Math.abs(w.today))}</span></div>
     <div style="padding:12px">
@@ -1642,7 +1642,8 @@ function renderDesk() {
   const summary = `<div class="ho"><div class="hh">☀️ 朝の受付<span class="cnt ${todo.length ? '' : 'all'}">${done.length}/${rows.length}人 完了</span></div>
     <div style="padding:12px">
       <div class="bankrow"><span>カンパ 受け取り済み</span><b>${yen(got)} / ${yen(expect)}</b></div>
-      <div class="team" style="margin-top:6px">${Object.entries(passCnt).map(([k, c]) => `${esc(k)} ${c.done}/${c.all}`).join('　')}</div>
+      <div class="team" style="margin-top:6px">🎫 通行証 設定済み ${rows.length - unsetN}/${rows.length}人${staffN ? `（うちスタッフ ${staffN}人）` : ''}${unsetN ? `　<span style="color:var(--warn)">未設定 ${unsetN}人</span>` : ''}</div>
+      ${Object.keys(dup).length ? `<div style="margin-top:6px;color:var(--ng);font-weight:700">⚠️ 同じ通行証が2人以上：${Object.entries(dup).map(([p, ns]) => `${esc(p)}（${ns.map(esc).join('・')}）`).join('　')}</div>` : ''}
     </div></div>`;
   const seg = `<div class="seg"><button class="${deskFilter === 'todo' ? 'on' : ''}" onclick="deskFilter='todo';render()">未対応 ${todo.length}</button>
     <button class="${deskFilter === 'all' ? 'on' : ''}" onclick="deskFilter='all';render()">全員</button></div>`;
@@ -1650,7 +1651,7 @@ function renderDesk() {
   const html = list.length ? `<div class="ho">${list.map(({ r, i }) => `<div class="hi ${r.done ? 'done' : ''}" style="align-items:center">
       <span class="chk" onclick="deskToggle(${i})">${r.done ? '✓' : ''}</span>
       <div style="flex:1;min-width:0" onclick="deskEdit(${i})"><b>${esc(r.name)}</b>${r._pending ? ' <span class="team">送信待ち</span>' : ''}
-        <div class="item">${r.pass ? '🎫 ' + esc(r.pass) : '<span style="color:var(--warn)">🎫 通行証 未設定</span>'}${r.memo ? '　' + esc(r.memo) : ''}</div>
+        <div class="item">${r.pass ? '🎫 ' + esc(r.pass) + (dup[r.pass] ? ' <span style="color:var(--ng);font-weight:700">⚠️重複</span>' : '') : '<span style="color:var(--warn)">🎫 通行証 未設定</span>'}${r.memo ? '　' + esc(r.memo) : ''}</div>
         ${r.done ? `<div class="team">✓ ${hm(r.at)} ${esc(r.by || '')}</div>` : ''}</div>
       <span class="n" onclick="deskEdit(${i})">${r.kanpa ? yen(r.kanpa) : '—'}</span></div>`).join('')}</div>`
     : '<div class="empty">全員の対応が終わりました 🎉</div>';
@@ -1665,16 +1666,30 @@ function deskToggle(i) {
   deskOp({ row: r.row, name: r.name, done: !r.done });
   toast(r.done ? '完了にしました' : '取り消しました');
 }
-function passOptions(cur) {
-  const set = new Set([...(S.morning.passTypes || []), ...(S.morning.rows || []).map(r => r.pass).filter(Boolean)]);
-  return [...set].map(p => `<option value="${esc(p)}"></option>`).join('');
+// 通行証＝誰のチケットで入るか（やま① など）。同じ通行証が2人以上に付いていたら { 通行証: [名前…] }
+function passDup(rows) {
+  const ok = (S.morning && S.morning.passSharedOk) || ['スタッフ（各自）', '不要'];
+  const by = {};
+  rows.forEach(r => { if (r.pass && !ok.includes(r.pass)) (by[r.pass] = by[r.pass] || []).push(r.name); });
+  Object.keys(by).forEach(p => { if (by[p].length < 2) delete by[p]; });
+  return by;
+}
+// 候補：メンバー表の「○日目通行証」の値＋スタッフ（各自）＋受付で入れた値。使っている人を添える
+function passOptions(selfName) {
+  const rows = S.morning.rows || [];
+  const set = new Set([...(S.morning.passTypes || []), ...rows.map(r => r.pass).filter(Boolean)]);
+  const ok = S.morning.passSharedOk || [];
+  return [...set].map(p => {
+    const users = ok.includes(p) ? [] : rows.filter(r => r.pass === p && r.name !== selfName).map(r => r.name);
+    return `<option value="${esc(p)}">${users.length ? '使用中：' + esc(users.join('・')) : ''}</option>`;
+  }).join('');
 }
 function deskEdit(i) {
   const r = deskRow(i); if (!r) return;
   if (!r.row) return toast('送信中です。少し待ってください');
   showSheet(`<div class="act"><h3>${esc(r.name)}</h3>
     <div class="qp"><label>カンパ額<input id="dK" type="number" inputmode="numeric" value="${esc(r.kanpa)}" ${r.done ? 'disabled' : ''}></label>
-      <label>通行証<input id="dP" list="passList" value="${esc(r.pass)}" placeholder="選ぶか入力"><datalist id="passList">${passOptions()}</datalist></label></div>
+      <label>通行証<input id="dP" list="passList" value="${esc(r.pass)}" placeholder="例：やま①"><datalist id="passList">${passOptions(r.name)}</datalist></label></div>
     <div class="field"><input id="dM" value="${esc(r.memo)}" placeholder="メモ（例：1000円は後払い）"></div>
     ${r.done ? '<div class="team">対応済みのため金額は変えられません（先に✓を取り消す）</div>' : ''}
     <div class="grid3 abtn" style="grid-template-columns:1fr 1fr">
@@ -1693,7 +1708,7 @@ function deskAdd() {
   showSheet(`<div class="act"><h3>人を追加</h3>
     <div class="field"><input id="aN" placeholder="名前（例：matsu）"></div>
     <div class="qp"><label>カンパ額<input id="aK" type="number" inputmode="numeric" value="0"></label>
-      <label>通行証<input id="aP" list="passList2" placeholder="選ぶか入力"><datalist id="passList2">${passOptions()}</datalist></label></div>
+      <label>通行証<input id="aP" list="passList2" placeholder="例：やま①"><datalist id="passList2">${passOptions()}</datalist></label></div>
     <button class="btn pri" style="width:100%" onclick="deskAddSave()">追加</button></div>`);
 }
 function deskAddSave() {

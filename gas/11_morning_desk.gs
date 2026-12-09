@@ -26,8 +26,9 @@ function walletSheet_(ss) {
 
 // その日の受付名簿を初めて開いたときに作る。
 // 「通行証関連」シートがあれば：2行目＝名前、A列「1日目」などの行の記号で参加者を決める
-//   ☆＝スタッフ（自分で入場・カンパ0）／◆＝参加（カンパは目安額）／?＝未定／☓・-・空＝不参加
-// なければ「メンバー」シートの全員。カンパの目安は「本組カンパ」の「1日目参加」などの行（I列名・J列金額）
+//   ☆＝スタッフ参加（自分で入場・カンパ0）／◆＝一般参加（カンパは目安額）／?＝未定／☓・-・空＝不参加
+// なければ「メンバー」シートの全員。通行証の初期値は、メンバー表の「○日目通行証」（例：やま①）。
+//カンパの目安は「本組カンパ」の「1日目参加」などの行（I列名・J列金額）
 function seedMorning_(ss, sh, day) {
   const label = dayLabel_(day);
   const guide = {};
@@ -38,6 +39,7 @@ function seedMorning_(ss, sh, day) {
   });
   const std = guide[label] || 0;
   const rows = [];
+  const passOf = passOfDay_(label);
   const ps = ss.getSheetByName('通行証関連');
   if (ps) {
     const v = ps.getDataRange().getValues();
@@ -46,12 +48,17 @@ function seedMorning_(ss, sh, day) {
     if (line) names.forEach((n, c) => {
       n = str_(n); const mark = str_(line[c]);
       if (!c || !n || !mark || /^[☓×xX✕\-－ー]$/.test(mark)) return;
-      if (mark === '☆') rows.push([day, n, 0, 'スタッフ（各自）', '', '', '', 'スタッフ', rows.length + 1]);
-      else rows.push([day, n, std, '', '', '', '', mark === '?' || mark === '？' ? '参加未定' : '', rows.length + 1]);
+      if (mark === '☆') rows.push([day, n, 0, passOf[n] || 'スタッフ（各自）', '', '', '', 'スタッフ', rows.length + 1]);
+      else rows.push([day, n, std, passOf[n] || '', '', '', '', mark === '?' || mark === '？' ? '参加未定' : '', rows.length + 1]);
     });
   }
-  if (!rows.length) members_().forEach(m => rows.push([day, m, std, '', '', '', '', '', rows.length + 1]));
+  if (!rows.length) members_().forEach(m => rows.push([day, m, std, passOf[m] || '', '', '', '', '', rows.length + 1]));
   if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, MORNING_HEADER.length).setValues(rows);
+}
+
+// メンバー表の「○日目通行証」：{ 名前: 'やま①' }。列がなければ空
+function passOfDay_(label) {
+  try { const p = memberMap_().passDay || {}; return p[label] || {}; } catch (e) { return {}; }
 }
 
 function getMorning_(ss, day) {
@@ -72,11 +79,16 @@ function getMorning_(ss, day) {
       at: iso_(r[5]), by: str_(r[6]), memo: str_(r[7]), order: Number(r[8]) || i });
   });
   rows.sort((a, b) => a.order - b.order);
+  // 受付で未設定の人は、メンバー表の「○日目通行証」を表示（受付で入れた値のほうが優先）
+  const passOf = passOfDay_(dayLabel_(day));
+  rows.forEach(r => { if (!r.pass && passOf[r.name]) { r.pass = passOf[r.name]; r.passFrom = 'member'; } });
+  const passTypes = [...new Set([...Object.values(passOf), ...PASS_TYPES])]
+    .sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
   const w = walletSheet_(ss).getDataRange().getValues().slice(1).filter(r => r[4] !== '');
   const total = w.reduce((a, r) => a + (Number(r[4]) || 0), 0);
   const today = w.filter(r => r[1] === day).reduce((a, r) => a + (Number(r[4]) || 0), 0);
   const recent = w.slice(-30).reverse().map(r => ({ at: iso_(r[0]), day: str_(r[1]), kind: str_(r[2]), memo: str_(r[3]), amount: Number(r[4]) || 0, by: str_(r[5]) }));
-  return { rows, passTypes: PASS_TYPES, wallet: { total, today, recent } };
+  return { rows, passTypes, passSharedOk: PASS_SHARED_OK, wallet: { total, today, recent } };
 }
 
 function walletAppend_(ss, day, kind, memo, amount, member, id) {
@@ -102,6 +114,7 @@ function setMorning_(ss, member, op) {
   if (op.pass != null) v[3] = str_(op.pass);
   if (op.memo != null) v[7] = str_(op.memo);
   if (op.done === true && !str_(v[4])) {
+    if (!str_(v[3])) v[3] = passOfDay_(dayLabel_(op.day))[str_(v[1])] || ''; // メンバー表の通行証を受付の記録にも残す
     v[4] = '○'; v[5] = new Date(op.at || Date.now()); v[6] = member;
     if (Number(v[2]) > 0) walletAppend_(ss, op.day, 'カンパ', v[1] + (v[3] ? `（${v[3]}）` : ''), Number(v[2]), member, op.id);
   } else if (op.done === false && str_(v[4])) {
