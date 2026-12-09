@@ -133,3 +133,14 @@ function fixBlankRows() {
     Logger.log(`${name}：${lastData + 2}〜${end}行目（${n}行）を直しました`);
   });
 }
+
+// Discord通知のテスト：スクリプトプロパティ DISCORD_WEBHOOK_URL に送って、結果を実行ログに出す
+// 「実行」→ チャンネルに「通知のテスト」が届けばOK
+function testDiscord() {
+  const url = PROP.getProperty('DISCORD_WEBHOOK_URL');
+  if (!url) { Logger.log('❌ スクリプトプロパティ DISCORD_WEBHOOK_URL がありません'); return; }
+  const r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ content: '🔔 C109 買い物管理：通知のテストです（testDiscord）', allowed_mentions: { parse: [] } }) });
+  const code = r.getResponseCode();
+  Logger.log(code >= 200 && code < 300 ? '✅ 送れました（' + code + '）。Discordのチャンネルを見てください' : '❌ 送れませんでした（' + code + '）：' + r.getContentText().slice(0, 200));
+}

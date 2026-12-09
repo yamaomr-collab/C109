@@ -29,6 +29,7 @@ function setupAddRowBoxes_(ss) {
 // インストール型の編集トリガー（スプシを編集した人がだれでも動く。実行はトリガーを入れた人の権限）
 function onDaySheetEdit(e) {
   try {
+    if (e && e.range && e.range.getSheet().getName() === CSV_SHEET) return onCsvSheetEdit_(e); // CSV取り込みシート
     if (!e || !e.range || e.range.getColumn() !== 2 || String(e.value).toUpperCase() !== 'TRUE') return;
     const sh = e.range.getSheet();
     if (!DAY_SHEET_PATTERN.test(sh.getName())) return;
