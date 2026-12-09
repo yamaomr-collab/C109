@@ -99,3 +99,57 @@ function extendSumRanges_(sh, lastRow1, oldEnd1, newEnd1) {
   }));
   return n;
 }
+
+/* ---------- 日別シートの条件付き書式（アプリが入れるもの） ---------- */
+// ・配置に「未入力」（CSV取り込みで a/b がわからなかった）→ 配置のセルを赤く。人が a/b を直すと色が消える
+// ・優先度の上限（依頼した人ごと。その人の列に数量が入っている行のサークル数）：S は1つ、A は4つ、B は5つまで。
+//   超えた人の、その優先度の行の数量のセルをオレンジに
+// 何度呼んでも同じルールは足さない（式が同じものがあれば範囲だけ今の行数に合わせる）
+const PRIORITY_LIMITS = { S: 1, A: 4, B: 5 };
+const MISSING_AB_COLOR = '#ea9999';
+const PRIORITY_OVER_COLOR = '#f9cb9c';
+
+function dayRuleSpecs_(F, last) {
+  const want = [];
+  if (F.place != null) {
+    const a = colLetter_(F.place + 1);
+    want.push({ formula: `=REGEXMATCH(TO_TEXT(${a}2),"未入力")`, color: MISSING_AB_COLOR, rect: [2, F.place + 1, last - 1, 1] });
+  }
+  const mcols = Object.keys(F.m || {}).map(m => F.m[m]).sort((x, y) => x - y);
+  if (F.priority != null && F.circle != null && mcols.length) {
+    const u = colLetter_(F.priority + 1), b = colLetter_(F.circle + 1);
+    const c0 = mcols[0], c1 = mcols[mcols.length - 1], e = colLetter_(c0 + 1);
+    Object.keys(PRIORITY_LIMITS).forEach(p => {
+      want.push({
+        formula: `=AND(${e}2<>"",$${u}2="${p}",COUNTUNIQUEIFS($${b}$2:$${b},$${u}$2:$${u},"${p}",${e}$2:${e},"<>")>${PRIORITY_LIMITS[p]})`,
+        color: PRIORITY_OVER_COLOR, rect: [2, c0 + 1, last - 1, c1 - c0 + 1],
+      });
+    });
+  }
+  return want;
+}
+
+function ensureDayRules_(sh, F) {
+  F = F || fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+  const last = Math.max(2, dayValues_(sh, F).length); // 「集計」の行の上まで
+  const rules = sh.getConditionalFormatRules();
+  const formulaOf = r => {
+    const c = r.getBooleanCondition();
+    return c && String(c.getCriteriaType()) === String(SpreadsheetApp.BooleanCriteria.CUSTOM_FORMULA) ? String(c.getCriteriaValues()[0]) : '';
+  };
+  let changed = false;
+  dayRuleSpecs_(F, last).forEach(w => {
+    const range = sh.getRange(w.rect[0], w.rect[1], w.rect[2], w.rect[3]);
+    const i = rules.findIndex(r => formulaOf(r) === w.formula);
+    if (i >= 0) {
+      if (rules[i].getRanges().map(r => r.getA1Notation()).join(',') !== range.getA1Notation()) {
+        rules[i] = rules[i].copy().setRanges([range]).build(); changed = true;
+      }
+      return;
+    }
+    // 先頭に入れる（もとからある書式より優先して見えるように）
+    rules.unshift(SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(w.formula).setBackground(w.color).setRanges([range]).build());
+    changed = true;
+  });
+  if (changed) sh.setConditionalFormatRules(rules);
+}

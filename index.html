@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v51'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v52'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -646,7 +646,7 @@ function viewBody() {
   let body = '';
   if (view === 'guide') body = guideEdit ? renderEditor() : (guideOpen ? renderGuidePage(S.guides || []) : renderGuides());
   else if (view === 'handover') body = renderHandover();
-  else if (view === 'req') body = renderWishes() + renderRequests();
+  else if (view === 'req') body = prioWarnMine() + renderWishes() + renderRequests();
   else if (view === 'oshi') body = renderOshiGallery();
   else if (view === 'bank' || view === 'settle') body = renderBank('after');
   else if (view === 'money') body = renderBank('morning');
@@ -796,7 +796,7 @@ function renderItems() {
     list.forEach(it => { (by[owner(it)] = by[owner(it)] || []).push(it); });
     return Object.keys(by).map(m => `<div class="grouphead">${esc(m)}（${by[m].length}件）</div>` + by[m].map(card).join('')).join('');
   }
-  return shutTop + list.map(card).join('');
+  return shutTop + (view === 'all' && !q ? prioWarnAll() : '') + list.map(card).join('');
 }
 
 function card(it) {
@@ -1027,7 +1027,8 @@ function csvCircles(text) {
     rows.filter(r => z(r[0]) === 'Circle').forEach(r => {
       const block = z(r[7]), no = z(r[8]), sub = z(r[21]);
       const ab = sub === '0' ? 'a' : sub === '1' ? 'b' : /^[ab]$/i.test(sub) ? sub.toLowerCase() : '';
-      const place = block && no ? `${block}-${no.padStart(2, '0')}${ab}` : '';
+      // スプシの書き方：地区(G)＋ブロック(H)＋スペース番号(I)＋a/b。a/b がなければ「未入力」（あとで人が直す。スプシで赤く表示）
+      const place = block && no ? `${z(r[6])}${block}${no.padStart(2, '0')}${ab || '未入力'}` : '';
       out.push({ place, circle: z(r[10]), hall: z(r[6]), dayIdx: csvDayIdx(r[5]), color: z(r[2]) || 'なし' });
     });
     // 「UnKnown,」の行＝今回の配置がないお気に入り（不参加・落選など）。取り込まない
@@ -1646,6 +1647,31 @@ async function decideWish(id, approve) {
 const unitPrice = it => priceOf(it);
 function myRequests() { return S.items.filter(it => (it.req || {})[S.me] > 0); }
 let reqFilter = 'open';
+/* ===== 優先度の上限（依頼した人ごと）：S は1つ、A は4つ、B は5つまで。超えたら警告するだけ（止めない） ===== */
+const PRIORITY_LIMITS = { S: 1, A: 4, B: 5 };
+const prioOf = it => String(it.priority || '').normalize('NFKC').trim().toUpperCase();
+// → [{ p, n, limit, circles:[サークル名] }]（上限を超えたものだけ）
+function prioOver(m) {
+  const out = [];
+  Object.keys(PRIORITY_LIMITS).forEach(p => {
+    const set = new Set(S.items.filter(it => prioOf(it) === p && it.req && it.req[m]).map(it => it.circle || it.place));
+    if (set.size > PRIORITY_LIMITS[p]) out.push({ p, n: set.size, limit: PRIORITY_LIMITS[p], circles: [...set] });
+  });
+  return out;
+}
+function prioWarnMine() {
+  const ov = prioOver(S.me); if (!ov.length) return '';
+  return `<div class="ver ng" style="text-align:left">⚠️ 優先度の上限を超えています（${esc(String(S.day).split('_')[0])}）<br>${ov.map(o =>
+    `優先度<b>${o.p}</b>：${o.n}サークル（1人${o.limit}つまで）…${esc(o.circles.join('、'))}`).join('<br>')}<br><span class="team">幹部と相談して、優先度を下げるか依頼を減らしてください</span></div>`;
+}
+function prioWarnAll() {
+  if (!S.isAdmin) return '';
+  const rows = (S.members || []).map(m => ({ m, ov: prioOver(m) })).filter(x => x.ov.length);
+  if (!rows.length) return '';
+  return `<div class="ver ng" style="text-align:left">⚠️ 優先度の上限を超えている人（S＝1・A＝4・B＝5まで）<br>${rows.map(x =>
+    `<b>${esc(x.m)}</b>：${x.ov.map(o => `${o.p} ${o.n}件`).join('・')}`).join('<br>')}</div>`;
+}
+
 function renderRequests() {
   const mine = myRequests().filter(matchQ);
   if (!mine.length && q) return qMiss();

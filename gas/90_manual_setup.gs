@@ -16,6 +16,7 @@ function upgradeSheet() {
     sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setBackground('#e8f0fe').setFontWeight('bold');
   });
   setupAddRowBoxes_(ss); // 「集計」の行に「行を追加」のチェックボックス＋編集トリガー
+  daySheets_(ss).forEach(name => ensureDayRules_(ss.getSheetByName(name))); // 「未入力」の配置を赤・優先度の上限（条件付き書式）
   morningSheet_(ss);
   walletSheet_(ss);
   bankTxSheet_(ss);
