@@ -32,14 +32,18 @@ function isYellow_(hex) {
 
 // 日別シートの終わり：アプリが使うのはこの行の上まで（下は人が作った集計の欄）。
 // A列が「行を10追加」の行（行を足すチェックボックスの行。集計のすぐ上）か、
-// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある行の、先に出てくるほう。0始まりの行番号、なければ -1
+// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある行、
+// または A列が「サークル数合計」「未入力サークル数」で始まる行（「＜集計＞」の見出しを消したときの予備）の、先に出てくるほう。
+// 「行を10追加→」のように後ろに矢印などを足しても見つける。0始まりの行番号、なければ -1
 const SUM_MARK_ = /^[<＜〈【\[]?\s*集計\s*[>＞〉】\]]?$/;
+const SUM_LABEL_ = /^(サークル数合計|未入力サークル数)/;
 
-const ADD_MARK_ = /^行を\d+(行)?追加$/;
+const ADD_MARK_ = /^行を\d+(行)?追加(?![\p{L}\p{N}])/u;
 
 const isAddRow_ = row => ADD_MARK_.test(String(row[0]).normalize('NFKC').replace(/\s/g, ''));
 
-const isSumRow_ = row => row.slice(0, 3).some(v => SUM_MARK_.test(String(v).normalize('NFKC').trim()));
+const isSumRow_ = row => row.slice(0, 3).some(v => SUM_MARK_.test(String(v).normalize('NFKC').trim()))
+  || SUM_LABEL_.test(String(row[0]).normalize('NFKC').replace(/\s/g, ''));
 
 function sumRowIdx_(values) {
   for (let r = 1; r < values.length; r++) if (isAddRow_(values[r]) || isSumRow_(values[r])) return r;
