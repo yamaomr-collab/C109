@@ -54,6 +54,8 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, approveReg_(user.member, req)));
       case 'reloadMembers':
         return json_(Object.assign({ ok: true, me: user.member }, reloadMembers_(user.member)));
+      case 'importCircles':
+        return json_(Object.assign({ ok: true, me: user.member }, importCircles_(user.member, req)));
       case 'deleteGuide':
         return json_(Object.assign({ ok: true, me: user.member }, deleteGuide_(user.member, req)));
       default:

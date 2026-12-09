@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v47'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v48'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -835,6 +835,7 @@ function renderGuides() {
       <div class="team" style="margin:-2px 2px 8px">本文には <b>[表示名](https://…)</b> でリンク、<b>[[ページ名]]</b> でほかの案内へのリンクを書けます</div>
       <div class="grouphead">幹部用</div>
       ${regPending().length ? `<button class="gcard" onclick="openRegs()"><span class="gi">🆕</span><span><b>登録待ち ${regPending().length}人</b><br><span class="team">${esc(regPending().map(r => r.name).join('、'))}</span></span><span class="ga">›</span></button>` : ''}
+      <button class="gcard" onclick="openCsvImport()"><span class="gi">📄</span><span><b>買いたいサークルリスト（CSV）を取り込む</b><br><span class="team">重複は除いて日別シートに追加。依頼した人のセルを塗る（数量は空のまま）</span></span><span class="ga">›</span></button>
       <button class="gcard" onclick="reloadMembers()"><span class="gi">🔄</span><span><b>メンバー表を読み直す</b><br><span class="team">「メンバー」シートを直したあとに（ふだんは2分以内に自動で反映）</span></span><span class="ga">›</span></button>` : '') +
     `<div class="grouphead">送る</div>
      <button class="gcard" onclick="openPost('反省点')"><span class="gi">💬</span><b>反省点を送る</b><span class="ga">›</span></button>
@@ -978,6 +979,132 @@ async function decideReg(i, dismiss) {
     toast(dismiss ? '見送りました' : `${j.linked} として登録しました`); S.hash = null; await refresh(); openRegs();
   } catch (e) { toast(e.message === 'unknown_action' ? 'サーバー（GAS）が古いです。Code.gs を貼り替えてデプロイしてください' : '登録できませんでした：' + e.message); }
 }
+/* ===== 幹部用：買いたいサークルリスト（CSV）の取り込み ===== */
+// Webカタログのお気に入りCSV（「Circle,」で始まる行）か、見出しに「配置」「サークル名」がある表に対応
+let csvImp = null; // { who, files:[名前], circles:[{place, circle, hall, dayIdx}], plan:[{day, res}] }
+function parseCsvText(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim()));
+}
+async function readCsvFile(f) {
+  const buf = await f.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^﻿/, ''); }
+  catch (e) { return new TextDecoder('shift_jis').decode(buf); }
+}
+// CSVの「曜日」などから、何日目か（0始まり）。分からなければ null
+function csvDayIdx(v) {
+  const t = String(v || '').normalize('NFKC').trim(); if (!t) return null;
+  let m = t.match(/([1-3])日目/); if (m) return Number(m[1]) - 1;
+  const days = S.days || [];
+  m = t.match(/^(\d{1,2})(日)?$/) || t.match(/(\d{1,2})日/);
+  if (m) { const i = days.findIndex(d => new RegExp('_' + Number(m[1]) + '日').test(d)); if (i >= 0) return i; }
+  m = t.match(/^[(（]?([月火水木金土日])[)）]?(曜日?)?$/);
+  if (m) { const i = days.findIndex(d => d.indexOf('(' + m[1] + ')') >= 0 || d.indexOf('（' + m[1] + '）') >= 0); if (i >= 0) return i; }
+  return null;
+}
+function csvCircles(text) {
+  const rows = parseCsvText(text);
+  const out = [];
+  const z = v => String(v == null ? '' : v).normalize('NFKC').trim();
+  if (rows.some(r => z(r[0]) === 'Circle')) {
+    // Webカタログ：Circle,シリアル,色,ページ,カット,曜日,地区,ブロック,スペース番号,ジャンル,サークル名,読み,執筆者,…,スペース番号補助(0=a,1=b)
+    rows.filter(r => z(r[0]) === 'Circle').forEach(r => {
+      const block = z(r[7]), no = z(r[8]), sub = z(r[21]);
+      const ab = sub === '0' ? 'a' : sub === '1' ? 'b' : /^[ab]$/i.test(sub) ? sub.toLowerCase() : '';
+      const place = block && no ? `${block}-${no.padStart(2, '0')}${ab}` : '';
+      out.push({ place, circle: z(r[10]), hall: z(r[6]), dayIdx: csvDayIdx(r[5]) });
+    });
+    return out;
+  }
+  // 見出しのある表：配置（スペース）・サークル名・ホール（地区）・日（曜日）
+  const hi = rows.findIndex(r => r.some(c => /サークル名?/.test(z(c))));
+  if (hi < 0) return out;
+  const h = rows[hi].map(z);
+  const col = re => h.findIndex(x => re.test(x));
+  const cP = col(/^(配置|スペース)/), cC = col(/^サークル(名)?$|^サークル名/), cH = col(/^(ホール|地区)/), cD = col(/^(日|曜日|参加日)/);
+  rows.slice(hi + 1).forEach(r => {
+    const circle = cC >= 0 ? z(r[cC]) : '', place = cP >= 0 ? z(r[cP]) : '';
+    if (!circle && !place) return;
+    out.push({ place, circle, hall: cH >= 0 ? z(r[cH]) : '', dayIdx: cD >= 0 ? csvDayIdx(r[cD]) : null });
+  });
+  return out;
+}
+function openCsvImport() {
+  csvImp = { who: '', files: [], circles: [], plan: null, unknownTo: S.days.indexOf(S.day) };
+  renderCsvImport();
+}
+function renderCsvImport() {
+  const c = csvImp; if (!c) return;
+  const byDay = {};
+  c.circles.forEach(x => { const d = x.dayIdx == null ? 'unknown' : x.dayIdx; byDay[d] = (byDay[d] || 0) + 1; });
+  const dayRows = S.days.map((d, i) => byDay[i] ? `<div class="bankrow"><span>${esc(d)}</span><b>${byDay[i]}件</b></div>` : '').join('') +
+    (byDay.unknown ? `<div class="bankrow"><span style="color:var(--warn)">日が分からない ${byDay.unknown}件 →</span>
+      <select onchange="csvImp.unknownTo=Number(this.value);csvImp.plan=null;renderCsvImport()">${S.days.map((d, i) => `<option value="${i}" ${i === c.unknownTo ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>` : '');
+  const plan = c.plan ? c.plan.map(p => `<div class="ho" style="margin-top:8px"><div class="hh">${esc(p.day)}</div><div style="padding:8px 12px">
+      <div class="bankrow"><span>新しく追加</span><b>${p.res.added.length}件</b></div>
+      <div class="bankrow"><span>すでにシートにある（塗るだけ）</span><b>${p.res.existing.length}件</b></div>
+      ${p.res.dupInCsv.length ? `<div class="bankrow"><span>CSVの中で重複（除外）</span><b>${p.res.dupInCsv.length}件</b></div>` : ''}
+      ${p.res.added.length ? `<details><summary class="team">追加するサークル</summary><div class="team">${p.res.added.map(esc).join('、')}</div></details>` : ''}
+      ${p.res.existing.length ? `<details><summary class="team">すでにあるサークル</summary><div class="team">${p.res.existing.map(esc).join('、')}</div></details>` : ''}
+    </div></div>`).join('') : '';
+  showSheet(`<div class="act"><h3>📄 買いたいサークルリストを取り込む</h3>
+    <div class="item">Webカタログのお気に入りCSV（または「配置」「サークル名」の見出しがある表）を取り込みます。すでに日別シートにあるサークルは追加せず、依頼した人の列のセルを塗るだけです。数量は空のままなので、本人に入れてもらってください。</div>
+    <div class="field"><select id="ciWho" onchange="csvImp.who=this.value;csvImp.plan=null;renderCsvImport()">
+      <option value="">依頼した人を選ぶ</option>${S.members.map(m => `<option ${m === c.who ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+    <div class="field"><input type="file" accept=".csv,text/csv,text/plain" multiple onchange="csvPick(this.files)"></div>
+    ${c.files.length ? `<div class="team">${c.files.map(esc).join('、')}：${c.circles.length}件</div>${dayRows}` : ''}
+    ${plan}
+    <div class="grid3 abtn" style="grid-template-columns:1fr 1fr;margin-top:10px">
+      <button class="btn" onclick="csvCheck()" ${c.who && c.circles.length ? '' : 'disabled'}>確認する</button>
+      <button class="btn pri" onclick="csvRun()" ${c.plan ? '' : 'disabled'}>取り込む</button></div></div>`);
+}
+async function csvPick(files) {
+  const c = csvImp; c.files = []; c.circles = []; c.plan = null;
+  for (const f of files) { c.files.push(f.name); c.circles.push(...csvCircles(await readCsvFile(f))); }
+  if (!c.circles.length) toast('サークルが読み取れませんでした（CSVの形を確認してください）');
+  renderCsvImport();
+}
+function csvGroups() {
+  const g = {};
+  csvImp.circles.forEach(x => { const i = x.dayIdx == null ? csvImp.unknownTo : x.dayIdx; const d = S.days[i]; if (d) (g[d] = g[d] || []).push(x); });
+  return g;
+}
+async function csvSend(dryRun) {
+  const out = [];
+  for (const [day, circles] of Object.entries(csvGroups())) {
+    const res = await api({ action: 'importCircles', day, requester: csvImp.who, dryRun, circles: circles.map(({ place, circle, hall }) => ({ place, circle, hall })) });
+    out.push({ day, res });
+  }
+  return out;
+}
+async function csvCheck() {
+  if (!navigator.onLine) return toast('オフラインです');
+  toast('確認中…');
+  try { csvImp.plan = await csvSend(true); renderCsvImport(); }
+  catch (e) { toast(e.message === 'unknown_action' ? 'サーバー（GAS）が古いです。Code.gs を貼り替えてデプロイしてください' : '確認できませんでした：' + e.message); }
+}
+async function csvRun() {
+  if (!navigator.onLine) return toast('オフラインです');
+  const n = csvImp.plan.reduce((a, p) => a + p.res.added.length, 0);
+  if (!confirm(`${csvImp.who} さんの分として、${n}件のサークルを日別シートに追加し、セルを塗ります。よろしいですか？`)) return;
+  toast('取り込み中…');
+  try {
+    const r = await csvSend(false);
+    closeSheet(); csvImp = null;
+    toast(`取り込みました（追加 ${r.reduce((a, p) => a + p.res.added.length, 0)}件・既存 ${r.reduce((a, p) => a + p.res.existing.length, 0)}件）`);
+    S.hash = null; await refresh();
+  } catch (e) { toast('取り込めませんでした：' + e.message); }
+}
+
 async function reloadMembers() {
   if (!navigator.onLine) return toast('オフラインです');
   toast('読み直し中…');
