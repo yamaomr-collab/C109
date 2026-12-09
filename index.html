@@ -183,6 +183,11 @@
   .md table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; display: block; overflow-x: auto; }
   .md th, .md td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
   .md th { background: var(--panel2); white-space: nowrap; }
+  .regform { max-width: 340px; margin: 0 auto 8px; text-align: left; }
+  .regform label { font-size: 13px; color: var(--sub); }
+  .regform input { width: 100%; margin-top: 4px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
+  .regok { max-width: 340px; margin: 0 auto 8px; background: var(--panel); border: 1px solid var(--ok); border-radius: 12px; padding: 14px; line-height: 1.6; }
+  .regid { font-size: 16px; color: var(--text); user-select: all; -webkit-user-select: all; cursor: pointer; }
   .md a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; word-break: break-all; }
   .md a.glink { text-decoration: none; background: var(--panel2); border-radius: 8px; padding: 2px 8px; display: inline-block; margin: 2px 0; }
   .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
@@ -272,7 +277,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v39'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v40'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -563,11 +568,19 @@ function render() {
     return;
   }
   if (notRegistered) {
-    app.innerHTML = `<div class="login"><h1>メンバー登録がまだです</h1>
-      <p class="note">${esc(notRegistered.discordName)} さんのDiscord ID：<br><b style="font-size:18px;color:#fff">${esc(notRegistered.discordId)}</b><br>
-      このIDを幹部に伝えて「メンバー」シートに登録してもらってください。</p>
-      <p><button class="chip" onclick="refresh()">登録したので再読み込み</button> <button class="chip" onclick="logout()">ログアウト</button></p></div>
-      ${(notRegistered.guides || []).length ? `<main>${guideOpen ? renderGuidePage(notRegistered.guides) : '<div class="grouphead">案内</div>' + guideList(notRegistered.guides)}</main>` : ''}`;
+    const nr = notRegistered;
+    app.innerHTML = `<div class="login" style="padding-top:48px"><h1>メンバー登録がまだです</h1>
+      <p class="note" style="margin-bottom:14px">${esc(nr.discordName)} さん、ようこそ。<br>下のボタンで幹部に登録をお願いできます。承認されると、この画面が自動で切り替わります。</p>
+      ${nr.requested ? `<div class="regok">✅ 幹部にお願い済みです。承認されるまでお待ちください<br><span class="team">（この画面を開いたままでOK。30秒ごとに確認します）</span></div>
+        <p><button class="chip" onclick="requestReg()">もう一度お願いする</button></p>`
+      : `<div class="regform"><label>アプリで使う名前（わかれば）</label>
+        <input id="regWish" placeholder="例：やま" maxlength="20" value="${esc(ls.get('cm_regWish', ''))}">
+        <button class="discord" style="width:100%;margin-top:10px" onclick="requestReg()">📨 幹部に登録をお願いする</button></div>`}
+      <p class="note">うまくいかないときは、このIDを幹部に伝えてください<br>
+        <b class="regid" onclick="copyText('${esc(nr.discordId)}')">${esc(nr.discordId)}</b>
+        <button class="chip sm" onclick="copyText('${esc(nr.discordId)}')">📋 コピー</button></p>
+      <p><button class="chip" onclick="refresh()">再読み込み</button> <button class="chip" onclick="logout()">ログアウト</button></p></div>
+      ${(nr.guides || []).length ? `<main>${guideOpen ? renderGuidePage(nr.guides) : '<div class="grouphead">案内</div>' + guideList(nr.guides)}</main>` : ''}`;
     return;
   }
   if (!S) { app.innerHTML = '<div class="empty">読み込み中…</div>'; return; }
@@ -597,7 +610,7 @@ function render() {
   const nowPh = autoPhase();
   app.innerHTML = `
   <header>
-    ${loginBanner()}${failedBanner()}${updateBanner()}${noticeBanner()}
+    ${loginBanner()}${failedBanner()}${updateBanner()}${regBanner()}${noticeBanner()}
     <div class="top"><span class="me">${esc(S.me)}</span>${myTeam() ? `<span class="team">チーム${esc(myTeam())}</span>` : ''}
       <select id="daySel" class="daysel">${S.days.map(d => `<option ${d === S.day ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <span id="syncBadge" class="sync ${syncCls}" onclick="flush();refresh()">${syncTxt}</span>
@@ -753,6 +766,7 @@ function renderGuides() {
     (S.isAdmin ? `<button class="gcard" onclick="startEdit(null)" style="justify-content:center;border-style:dashed"><b>＋ 新しいページ</b></button>
       <div class="team" style="margin:-2px 2px 8px">本文には <b>[表示名](https://…)</b> でリンク、<b>[[ページ名]]</b> でほかの案内へのリンクを書けます</div>
       <div class="grouphead">幹部用</div>
+      ${regPending().length ? `<button class="gcard" onclick="openRegs()"><span class="gi">🆕</span><span><b>登録待ち ${regPending().length}人</b><br><span class="team">${esc(regPending().map(r => r.name).join('、'))}</span></span><span class="ga">›</span></button>` : ''}
       <button class="gcard" onclick="reloadMembers()"><span class="gi">🔄</span><span><b>メンバー表を読み直す</b><br><span class="team">「メンバー」シートを直したあとに（ふだんは2分以内に自動で反映）</span></span><span class="ga">›</span></button>` : '') +
     `<div class="grouphead">送る</div>
      <button class="gcard" onclick="openPost('反省点')"><span class="gi">💬</span><b>反省点を送る</b><span class="ga">›</span></button>
@@ -843,6 +857,58 @@ async function deleteGuide() {
   if (!confirm(`「${guideEdit.origTitle}」を削除します。元に戻せません。よろしいですか？`)) return;
   try { await api({ action: 'deleteGuide', title: guideEdit.origTitle }); guideEdit = null; guideOpen = null; toast('削除しました'); await refresh(); }
   catch (err) { toast('削除できませんでした：' + err.message); }
+}
+/* ===== 登録のお願い（未登録の人）と承認（幹部） ===== */
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast('コピーしました'); }
+  catch (e) {
+    const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
+    try { document.execCommand('copy'); toast('コピーしました'); } catch (e2) { toast('長押しでコピーしてください'); }
+    a.remove();
+  }
+}
+async function requestReg() {
+  const el = document.getElementById('regWish'), wish = el ? el.value.trim() : ls.get('cm_regWish', '');
+  ls.set('cm_regWish', wish);
+  try { await api({ action: 'registerRequest', wish }); } catch (e) {
+    if (e.message === 'not_registered') return toast('サーバー（GAS）が古いため送れませんでした。IDをコピーして幹部に伝えてください');
+    return toast('送れませんでした：' + e.message);
+  }
+  if (notRegistered) notRegistered.requested = true;
+  toast('幹部にお願いしました'); render();
+}
+const regPending = () => (S && S.isAdmin && S.regs && S.regs.pending) || [];
+function regBanner() { const n = regPending().length; return n ? `<div class="banner" onclick="openRegs()">🆕 メンバー登録待ち ${n}人<button onclick="event.stopPropagation();openRegs()">承認する</button></div>` : ''; }
+function openRegs() {
+  const P = regPending(), U = (S.regs && S.regs.unlinked) || [];
+  if (!P.length) return closeSheet();
+  showSheet(`<div class="act"><h3>🆕 メンバー登録待ち</h3>
+    <div class="note" style="margin-top:4px">「メンバー」シートにDiscord IDを自動で入れます。名前の列（日別シート）がない新しい人は、列も追加します。</div>
+    ${P.map((r, i) => `<div class="ho" style="margin-top:10px"><div class="hh">${esc(r.name)}<span class="cnt">${r.at ? hm(r.at) : ''}</span></div>
+      <div style="padding:10px 12px">${r.wish ? `<div class="team">名前の希望：<b>${esc(r.wish)}</b></div>` : ''}
+        <div class="field"><label>誰として</label><select id="rg_${i}" style="flex:1;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px" onchange="document.getElementById('rgn_${i}').classList.toggle('hide',this.value!=='__new')">
+          ${U.map(n => `<option ${n === r.wish ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+          <option value="__new" ${!U.includes(r.wish) ? 'selected' : ''}>＋ 新しい名前で追加</option></select></div>
+        <div id="rgn_${i}" class="${U.includes(r.wish) ? 'hide' : ''}">
+          <div class="field"><label>名前</label><input id="rgname_${i}" value="${esc(r.wish || r.name)}"></div>
+          <div class="field"><label>チーム</label><input id="rgteam_${i}" value="${esc(r.team || '')}" placeholder="J・T など（空でも可）"></div></div>
+        <div class="grid" style="grid-template-columns:1fr 2fr"><button class="btn" onclick="decideReg(${i},true)">見送る</button>
+          <button class="btn ok" onclick="decideReg(${i},false)">✓ 登録する</button></div></div></div>`).join('')}</div>`);
+}
+async function decideReg(i, dismiss) {
+  const r = regPending()[i]; if (!r) return;
+  const sel = document.getElementById('rg_' + i).value, isNew = sel === '__new';
+  const name = isNew ? document.getElementById('rgname_' + i).value.trim() : sel;
+  const team = isNew ? document.getElementById('rgteam_' + i).value.trim() : '';
+  if (dismiss && !confirm(`${r.name} さんの登録を見送ります`)) return;
+  if (!dismiss && !name) return toast('名前を入れてください');
+  if (!dismiss && isNew && !confirm(`「${name}」を新しいメンバーとして追加します（日別シートに列が増えます）`)) return;
+  toast('記録中…');
+  try {
+    const j = await api({ action: 'approveReg', discordId: r.id, name, team, dismiss });
+    S.regs.pending = S.regs.pending.filter(x => x.id !== r.id);
+    toast(dismiss ? '見送りました' : `${j.linked} として登録しました`); S.hash = null; await refresh(); openRegs();
+  } catch (e) { toast(e.message === 'unknown_action' ? 'サーバー（GAS）が古いです。Code.gs を貼り替えてデプロイしてください' : '登録できませんでした：' + e.message); }
 }
 async function reloadMembers() {
   if (!navigator.onLine) return toast('オフラインです');
@@ -988,7 +1054,9 @@ function renderHandover() {
   return seg + board + pre + `<div class="note" style="margin:0 2px 8px">${hoMode === 'get' ? '渡した側がチェックすると「✓」になります' : 'タップで「渡した」をチェック。もう一度押すと取り消し。自分の分は「自分で保管」でチェック'}</div>` + html;
 }
 /* ===== 天気（東京ビッグサイト周辺。Open-Meteo の無料予報、APIキー不要） ===== */
-const WX = { lat: 35.6298, lon: 139.7942, place: '国際展示場' };
+const WX = { lat: 35.6340, lon: 139.7904, place: '国際展示場駅' };
+// 動作確認用：この日の天気を一番上に「デモ」として出す（本番前に null にする）
+const WX_DEMO = '2026-12-25';
 const WCODE = { 0: ['☀️', '快晴'], 1: ['🌤️', '晴れ'], 2: ['⛅', '晴れ時々くもり'], 3: ['☁️', 'くもり'], 45: ['🌫️', '霧'], 48: ['🌫️', '霧'],
   51: ['🌦️', '霧雨'], 53: ['🌦️', '霧雨'], 55: ['🌦️', '霧雨'], 56: ['🌧️', '着氷性の霧雨'], 57: ['🌧️', '着氷性の霧雨'],
   61: ['🌧️', '小雨'], 63: ['🌧️', '雨'], 65: ['🌧️', '強い雨'], 66: ['🌧️', '冷たい雨'], 67: ['🌧️', '冷たい雨'],
@@ -998,7 +1066,7 @@ let wx = ls.get('cm_wx', null), wxLoading = false;
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 async function loadWeather(force) {
   if (wxLoading || !navigator.onLine) return;
-  if (!force && wx && Date.now() - wx.at < 60 * 60000) return; // 1時間に1回
+  if (!force && wx && wx.place === WX.place && Date.now() - wx.at < 60 * 60000) return; // 1時間に1回
   wxLoading = true;
   try {
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${WX.lat}&longitude=${WX.lon}&timezone=Asia%2FTokyo&forecast_days=16`
@@ -1006,7 +1074,7 @@ async function loadWeather(force) {
       + '&hourly=temperature_2m,weather_code,precipitation_probability,apparent_temperature';
     const j = await (await fetch(u)).json();
     if (!j.daily) throw new Error('no data');
-    wx = { at: Date.now(), daily: j.daily, hourly: j.hourly }; ls.set('cm_wx', wx);
+    wx = { at: Date.now(), place: WX.place, daily: j.daily, hourly: j.hourly }; ls.set('cm_wx', wx);
   } catch (e) {} finally { wxLoading = false; if (['weather', 'rollcall'].includes(view)) render(); }
 }
 function renderWeather(compact) {
@@ -1014,9 +1082,9 @@ function renderWeather(compact) {
   const days = S.days.map(d => ({ name: d, date: dayStart(d) })).filter(x => x.date);
   if (!days.length) return '';
   const head = `<div class="hh">🌤️ ${WX.place}の天気<span class="cnt">${wx ? '更新 ' + hm(new Date(wx.at).toISOString()) : ''}</span></div>`;
-  const cards = days.filter(x => !compact || x.name === S.day).map(x => {
-    const key = ymd(x.date), i = wx ? wx.daily.time.indexOf(key) : -1;
-    const label = esc(String(x.name).split('_')[0]) + ' ' + (x.date.getMonth() + 1) + '/' + x.date.getDate();
+  const card = (label, date) => {
+    const key = ymd(date), i = wx ? wx.daily.time.indexOf(key) : -1;
+    const x = { date };
     if (i < 0) {
       const until = Math.ceil((x.date - Date.now()) / 86400000) - 15;
       return `<div class="hi" style="cursor:default"><b style="min-width:96px">${label}</b><span class="item">${!wx ? '読み込み中…' : until > 0 ? `予報はあと${until}日ほどで出ます` : '予報なし'}</span></div>`;
@@ -1029,7 +1097,17 @@ function renderWeather(compact) {
         <div><b style="color:var(--ng)">最高 ${Math.round(d.temperature_2m_max[i])}℃</b>　<b style="color:var(--accent)">最低 ${Math.round(d.temperature_2m_min[i])}℃</b></div>
         <div class="team">降水確率 ${d.precipitation_probability_max[i] ?? '—'}%・最大風速 ${Math.round(d.wind_speed_10m_max[i])}km/h</div>
         ${hrs.length ? `<div class="team">朝：${hrs.join('／')}</div>` : ''}</div></div>`;
-  }).join('');
+  };
+  // デモ：その日の予報がまだ出ていない（16日より先）ときは、出ている一番先の日を見本に出す
+  const demo = WX_DEMO && !compact ? (() => {
+    const tag = '<span class="tag" style="background:var(--warn);color:#000">デモ</span>';
+    const [y, m, d] = WX_DEMO.split('-').map(Number);
+    if (!wx || wx.daily.time.includes(WX_DEMO)) return card(`${tag} ${m}/${d}`, new Date(y, m - 1, d));
+    const last = wx.daily.time[wx.daily.time.length - 1], [y2, m2, d2] = last.split('-').map(Number);
+    return card(`${tag} ${m2}/${d2}<div class="team" style="font-weight:400;margin-top:2px">${m}/${d}の予報は<br>まだなので見本</div>`, new Date(y2, m2 - 1, d2));
+  })() : '';
+  const cards = demo + days.filter(x => !compact || x.name === S.day)
+    .map(x => card(esc(String(x.name).split('_')[0]) + ' ' + (x.date.getMonth() + 1) + '/' + x.date.getDate(), x.date)).join('');
   return `<div class="ho">${head}${cards}
     <div class="team" style="padding:8px 12px">予報：Open-Meteo（16日先まで）。海沿いで風が強く、体感はもっと寒くなりがちです <button class="chip sm" onclick="loadWeather(true)">再読み込み</button></div></div>`;
 }

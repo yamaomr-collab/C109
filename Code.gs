@@ -76,9 +76,11 @@ function doPost(e) {
     if (req.action === 'login') return json_(Object.assign({ ok: true }, login_(req.token)));
     const user = auth_(req.token);
     if (!user.member) {
+      // 未登録：幹部に登録をお願いできる（IDのコピーは不要）
+      if (req.action === 'registerRequest') return json_(Object.assign({ ok: true }, registerRequest_(user, req)));
       // 未登録でも「全員」向けの案内は読める
       return json_({ ok: false, error: 'not_registered', discordId: user.id, discordName: user.username,
-        guides: getGuides_(ss_(), 'guest') });
+        guides: getGuides_(ss_(), 'guest'), requested: !!pendingRegs_()[user.id] });
     }
     switch (req.action) {
       case 'state':
@@ -109,6 +111,8 @@ function doPost(e) {
         return json_(Object.assign({ ok: true, me: user.member }, savePost_(user.member, req)));
       case 'saveGuide':
         return json_(Object.assign({ ok: true, me: user.member }, saveGuide_(user.member, req)));
+      case 'approveReg':
+        return json_(Object.assign({ ok: true, me: user.member }, approveReg_(user.member, req)));
       case 'reloadMembers':
         return json_(Object.assign({ ok: true, me: user.member }, reloadMembers_(user.member)));
       case 'deleteGuide':
@@ -209,6 +213,60 @@ function reloadMembers_(member) {
   CacheService.getScriptCache().remove('members');
   const mm = memberMap_();
   return { count: mm.names.length, admins: Object.keys(mm.admin).length };
+}
+
+/* ---------- 登録のお願い（未登録の人 → 幹部がアプリで承認） ---------- */
+// 登録待ちはスクリプトプロパティ PENDING_REGS に {DiscordID: {name, wish, team, at}} で持つ
+function pendingRegs_() { try { return JSON.parse(PROP.getProperty('PENDING_REGS') || '{}'); } catch (e) { return {}; } }
+function savePendingRegs_(o) { PROP.setProperty('PENDING_REGS', JSON.stringify(o)); }
+function registerRequest_(user, req) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  let first;
+  try {
+    const p = pendingRegs_();
+    first = !p[user.id];
+    p[user.id] = { name: user.username, wish: str_(req.wish).slice(0, 20), team: str_(req.team).slice(0, 10), at: new Date().toISOString() };
+    savePendingRegs_(p);
+  } finally { lock.releaseLock(); }
+  // 同じ人の連打で何度も通知しない（10分）
+  const c = CacheService.getScriptCache(), k = 'regn_' + user.id;
+  if (first || !c.get(k)) {
+    c.put(k, '1', 600);
+    const admins = Object.keys(memberMap_().admin);
+    const w = str_(req.wish);
+    sendChannel_({ mention: admins, text: `🆕 メンバー登録のお願い：**${user.username}**${w ? `（アプリでの名前の希望：${w}）` : ''}\nアプリの「案内」タブ →「登録待ち」から承認してください（IDのコピーは不要）` });
+  }
+  return { requested: true };
+}
+// 幹部向け：登録待ちの一覧と、まだDiscord IDが入っていないメンバー名
+function regList_() {
+  const p = pendingRegs_(), mm = memberMap_();
+  return {
+    pending: Object.keys(p).map(id => Object.assign({ id }, p[id])).sort((a, b) => String(a.at).localeCompare(String(b.at))),
+    unlinked: mm.names.filter(n => !mm.byName[n]),
+  };
+}
+// 幹部が承認：既存の名前（IDが空の行）にIDを入れる、または新しい名前で追加する。dismiss で見送り
+function approveReg_(member, req) {
+  if (!memberMap_().admin[member]) throw new Error('幹部のみ操作できます');
+  const id = str_(req.discordId), name = str_(req.name);
+  const p = pendingRegs_();
+  if (!p[id]) throw new Error('この登録待ちは、もうありません（ほかの幹部が対応済みかも）');
+  if (req.dismiss) { delete p[id]; savePendingRegs_(p); return { dismissed: true }; }
+  if (!name) throw new Error('名前を選んでください');
+  const ms = ss_().getSheetByName(MEMBER_SHEET);
+  const rows = ms.getDataRange().getDisplayValues();
+  if (rows.some((r, i) => i && str_(r[1]) === id)) throw new Error('このDiscord IDは、もう登録されています');
+  let r = rows.findIndex((x, i) => i && str_(x[0]) === name);
+  if (r > 0 && str_(rows[r][1])) throw new Error(`「${name}」には別のDiscord IDが入っています`);
+  if (r < 0) { addMember(name, str_(req.team)); r = ms.getLastRow() - 1; }
+  const cell = ms.getRange(r + 1, 2);
+  cell.setNumberFormat('@'); cell.setValue(id);
+  if (str_(req.team) && !str_(rows[r] && rows[r][2])) ms.getRange(r + 1, 3).setValue(str_(req.team));
+  delete p[id]; savePendingRegs_(p);
+  CacheService.getScriptCache().remove('members');
+  sendDM_(name, `✅ C109買い物アプリに「${name}」として登録されました。アプリを開き直すと使えます。`);
+  return { linked: name };
 }
 
 /* ========== 読み込み ========== */
@@ -327,6 +385,7 @@ function getState_(day, me) {
     handover: getHandover_(ss, day),
     bank: getBank_(ss, day), bankBuffer: BANK_BUFFER,
     morning: role === 'admin' ? getMorning_(ss, day) : null,
+    regs: role === 'admin' ? regList_() : null,
     bankTx: getBankTx_(ss, day, me, role === 'admin'),
     reports: getReports_(ss, day),
     wishes: getWishes_(ss, day),
