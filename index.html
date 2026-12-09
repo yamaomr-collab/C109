@@ -281,7 +281,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v45'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v46'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -312,7 +312,7 @@ let guideEdit = null; // 編集中の案内 {origTitle, title, icon, audience, o
 let onlyOpen = true;
 let selectMode = false, selected = new Set();
 let sortMode = false;
-let lastSync = null, syncErr = false, flushing = false, notRegistered = null;
+let lastSync = null, syncErr = false, serverErr = '', flushing = false, notRegistered = null;
 
 const CLOSED = ['購入済', '完売', '一部', '買わない'];
 
@@ -395,8 +395,10 @@ async function refresh() {
     if (!isDayName(day)) day = null; // 精算シートなどが選ばれていたら、サーバーに1日目を選ばせる
     // 手元の内容がサーバーから受け取ったままなら、その指紋を送る（変わっていなければ中身は返ってこない）
     const pristine = S && S.day === day && S.hash && !S._dirty && !queue.some(o => o.day === day);
-    const j = await api(Object.assign({ action: 'state', day }, pristine ? { since: S.hash } : {}));
-    lastSync = new Date(); syncErr = false;
+    let j = await api(Object.assign({ action: 'state', day }, pristine ? { since: S.hash } : {}));
+    lastSync = new Date(); syncErr = false; serverErr = '';
+    // 「変化なし」の返事が手元と合わないときは、中身ごと取り直す（中身のない返事で画面を上書きしない）
+    if (j.same && !(S && S.day === j.day && S.hash === j.hash)) j = await api({ action: 'state', day });
     if (j.same && S && S.day === j.day && S.hash === j.hash) {
       S.serverTime = j.serverTime; S.serverVersion = j.serverVersion;
       // 変化なし：同期の表示だけ直す（段階が変わる時刻・「○分前」の表示のため、3分に1回は描き直す）
@@ -404,13 +406,16 @@ async function refresh() {
       if (phaseChanged || Date.now() - lastRenderAt > 180000 || !updateSyncBadge()) render();
       return;
     }
+    if (!Array.isArray(j.days) || !Array.isArray(j.items)) throw Object.assign(new Error('サーバーの返事が不完全です'), { server: true });
     cleanDays(j);
+    if (!j.days.length) throw Object.assign(new Error('日別シート（1日目_○日 など）が見つかりません'), { server: true });
     if (!isDayName(j.day)) { // 古いサーバーが日別シート以外を返したら、1日目を取り直す
       if (j.days[0]) { S = Object.assign({}, S || j, { day: j.days[0] }); ls.set(K.day, j.days[0]); return refresh(); }
     }
     S = j; ls.set(K.state + j.day, j); ls.set(K.day, j.day);
   } catch (e) {
     if (!e.server) syncErr = true;
+    else if (e.message !== 'not_registered') serverErr = e.message || 'エラー'; // サーバー（GAS）のエラーは画面に出す
   }
   render();
 }
@@ -595,7 +600,12 @@ function render(keepQ) {
       ${(nr.guides || []).length ? `<main>${guideOpen ? renderGuidePage(nr.guides) : '<div class="grouphead">案内</div>' + guideList(nr.guides)}</main>` : ''}`;
     return;
   }
-  if (!S) { app.innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+  if (!S) {
+    app.innerHTML = serverErr
+      ? `<div class="empty">⚠️ サーバー（GAS）がエラーを返しています<br><small>${esc(serverErr)}</small><br><small>幹部：GASのCode.gsが最新か、新バージョンでデプロイしたかを確認してください</small><br><button class="btn" style="margin-top:12px" onclick="refresh()">⟳ もう一度</button></div>`
+      : '<div class="empty">読み込み中…</div>';
+    return;
+  }
 
   reapplyQueue();
   if (view === 'team' && !myTeam()) view = 'mine';
@@ -687,7 +697,7 @@ function qMiss() {
 function syncInfo() {
   const stale = lastSync && Date.now() - lastSync > 120000;
   const syncCls = queue.length ? 'pending' : (syncErr || !navigator.onLine || stale ? 'off' : '');
-  const syncTxt = queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}${stale ? '（古い）' : ''}` : '未同期'));
+  const syncTxt = serverErr ? 'サーバーエラー' : queue.length ? `未送信 ${queue.length}件` : (syncErr || !navigator.onLine ? 'オフライン' : (lastSync ? `同期 ${hm(lastSync.toISOString())}${stale ? '（古い）' : ''}` : '未同期'));
   return { syncCls, syncTxt };
 }
 // 画面全体を描き直さずに、右上の「同期 hh:mm」だけを直す（できなければ false）
@@ -703,7 +713,9 @@ function verLine() {
   const sv = S && S.serverVersion;
   const mismatch = sv != null && sv !== APP_VERSION;
   const tzNg = !!(S && S.isAdmin && S.tzWarn);
-  return `<div class="ver ${mismatch || tzNg ? 'ng' : ''}">画面 v${APP_VERSION} ／ サーバー ${sv != null ? 'v' + sv : '旧版'}${mismatch || sv == null ? (S && S.isAdmin ? '<br>⚠️ ' + (sv == null || Number(sv) < Number(APP_VERSION)
+  // サーバー（GAS）がエラーを返しているときは、内容をそのまま出す（幹部がGASを直す手がかり）
+  const errBox = serverErr ? `<div class="ver ng">⚠️ サーバーのエラー：${esc(serverErr)}<br>${S && S.isAdmin ? 'GASのCode.gsが最新か、新バージョンでデプロイしたかを確認してください' : '幹部に知らせてください'}</div>` : '';
+  return errBox + `<div class="ver ${mismatch || tzNg ? 'ng' : ''}">画面 v${APP_VERSION} ／ サーバー ${sv != null ? 'v' + sv : '旧版'}${mismatch || sv == null ? (S && S.isAdmin ? '<br>⚠️ ' + (sv == null || Number(sv) < Number(APP_VERSION)
     ? 'サーバー（GAS）が古いです。Code.gs を貼り替えて「新バージョン」でデプロイしてください'
     : '画面が古いです。右上の「⟳更新」を押してください') : '') : ''}${tzNg ? '<br>⚠️ ' + esc(S.tzWarn) : ''}</div>`;
 }
@@ -2366,7 +2378,8 @@ function toast(msg) {
 /* ===== 起動 ===== */
 applyLook();
 const cachedDay = ls.get(K.day, null);
-if (cachedDay && isDayName(cachedDay)) S = cleanDays(ls.get(K.state + cachedDay, null));  // 圏外・ログイン切れでも前回の内容をすぐ表示
+if (cachedDay && isDayName(cachedDay)) S = cleanDays(ls.get(K.state + cachedDay, null));
+if (S && (!Array.isArray(S.items) || !S.days || !S.days.length || !isDayName(S.day))) S = null; // 壊れた保存内容は使わない  // 圏外・ログイン切れでも前回の内容をすぐ表示
 /* ===== Webカタログからの取り込み（ブックマークレットから呼ばれる） ===== */
 // カタログのページ（自分のブラウザでログイン済み）でブックマークレットを押す
 // → この画面が「?import=1」で開き、カタログ側から画像を受け取って該当サークルに追加する
