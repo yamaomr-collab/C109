@@ -31,13 +31,15 @@ function isYellow_(hex) {
 
 function firstLine_(h) { return String(h).split('\n')[0].trim(); }
 
-// 日別シートの「＜集計＞」の行：アプリが使うのはこの行の上まで（下は人が作った集計の欄）。
-// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある最初の行。0始まりの行番号、なければ -1
+// 日別シートの終わり：アプリが使うのはこの行の上まで（下は人が作った集計の欄）。
+// A列が「行を10追加」の行（行を足すチェックボックスの行。集計のすぐ上）か、
+// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある行の、先に出てくるほう。0始まりの行番号、なければ -1
 const SUM_MARK_ = /^[<＜〈【\[]?\s*集計\s*[>＞〉】\]]?$/;
+const ADD_MARK_ = /^行を\d+(行)?追加$/;
+const isAddRow_ = row => ADD_MARK_.test(String(row[0]).normalize('NFKC').replace(/\s/g, ''));
+const isSumRow_ = row => row.slice(0, 3).some(v => SUM_MARK_.test(String(v).normalize('NFKC').trim()));
 function sumRowIdx_(values) {
-  for (let r = 1; r < values.length; r++) {
-    for (let c = 0; c < Math.min(3, values[r].length); c++) if (SUM_MARK_.test(String(values[r][c]).normalize('NFKC').trim())) return r;
-  }
+  for (let r = 1; r < values.length; r++) if (isAddRow_(values[r]) || isSumRow_(values[r])) return r;
   return -1;
 }
 // 日別シートの値（見出し＋「集計」の上まで）。F があれば、集計の欄にうっかり付いたIDを消す
