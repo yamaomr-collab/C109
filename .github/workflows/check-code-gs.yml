@@ -1,0 +1,17 @@
+# gas/ を直したのに Code.gs を作り直し忘れたら、GitHub上で ✕ が付く（秘密情報は使わない）
+name: Code.gs の作り直し忘れチェック
+on:
+  push:
+    paths: ['gas/**', 'Code.gs', 'tools/build-gas.js']
+  pull_request:
+    paths: ['gas/**', 'Code.gs', 'tools/build-gas.js']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node tools/build-gas.js --check
+      - run: node -e "new Function(require('fs').readFileSync('Code.gs','utf8'))"

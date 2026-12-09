@@ -16,7 +16,8 @@
 - 表示の版は **v1.3**（index.html `APP_VERSION` と Code.gs `SERVER_VERSION`）。**やまの指示があるまで上げない**
 - 更新のたびに sw.js の `CACHE` と index.html の `BUILD`（comike-proto-vNN）を上げる（表示の版とは別）
 - 変更は CHANGELOG.md に「GAS更新：要／不要」付きで記録（知人と共有している）
-- GASのデプロイはやまだけ。Code.gs を送って「貼り替え →（必要なら upgradeSheet）→ デプロイを管理 → 新バージョン」と案内
+- GASのソースは `gas/`（13ファイル）。**Code.gs は直接直さず**、`gas/` を直して `node tools/build-gas.js` で作り直す（`--check` で確認。GitHub Actions でも確認）
+- GASのデプロイはやまだけ。**Code.gs を変えたら必ずファイルで送る**（SendUserFile）。「貼り替え →（必要なら upgradeSheet）→ デプロイを管理 → 新バージョン」と案内。GASに貼るのは Code.gs 1ファイルのまま
 - GitHubへは main に直接 push してよい
 - **スプシに追加するシートは非表示**（`newSheet_` で作る。APP_SHEETS に名前を足す）。日別シートに足す列も、アプリ用なら非表示。みんなが事前に触るシート（タブがオレンジ）は見やすさ優先で情報を増やさない
 - 秘密情報（トークン・Webhook・SESSION_SECRET）はGitHubやチャットに出さない

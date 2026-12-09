@@ -1,6 +1,9 @@
 /**
  * コミケ買い物管理 試作版 v2（GAS API）
  *
+ * ※ Code.gs は gas/ フォルダの .gs をつなげて自動で作っている（node tools/build-gas.js）。
+ *    直すときは gas/ の中を直して作り直す。GASに貼るのは Code.gs（1ファイル）のまま
+ *
  * - 画面（index.html）は GitHub Pages に置き、このGASはデータの受け渡しだけを行う
  * - ログインは Discord（identify）。「メンバー」シートの Discord ID で誰かを判定する
  *

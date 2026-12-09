@@ -43,12 +43,33 @@
 |---|---|---|
 | `index.html` | このリポジトリ（GitHub Pages） | 画面すべて。HTML / CSS / JS を1ファイルに収めている |
 | `sw.js` | このリポジトリ | オフライン用。画面とお品書き画像をスマホに保存 |
-| `Code.gs` | このリポジトリ（控え）＋ GASプロジェクト（本体） | API。スプシの読み書き、認証、通知、画像取得 |
+| `gas/*.gs` | このリポジトリ | GAS側のソース（機能ごとに13ファイル）。**直すのはここ** |
+| `Code.gs` | このリポジトリ（自動生成）＋ GASプロジェクト（本体） | `gas/` をつなげた貼り付け用の1ファイル（`node tools/build-gas.js` で作る）。API。スプシの読み書き、認証、通知、画像取得 |
+| `tools/build-gas.js` | このリポジトリ | `gas/` → `Code.gs`。`--check` で作り直し忘れを確認（GitHub Actions でも push のたびに確認） |
 | `manifest.webmanifest` / `icons/` | このリポジトリ | ホーム画面に追加したときの名前・アイコン |
 | `CHANGELOG.md` | このリポジトリ | 変更履歴 |
 | `bookmarklet.html` / `tools/bookmarklet.src.js` | このリポジトリ | Webカタログ取り込みボタン（ブックマークレット）の案内ページと元のコード。カタログ側で画像を集め、アプリを `?import=1` で開いて postMessage で渡す |
 
 > **GASの本体はGASのエディタ上にある。** このリポジトリの `Code.gs` は控え。直したら両方を同じ内容にすること。
+> **`Code.gs` を直接直さない。** `gas/` の中を直して `node tools/build-gas.js` で作り直す（GASのエディタには今までどおり `Code.gs` 1ファイルを貼る）。
+
+`gas/` のファイル
+
+| ファイル | 中身 |
+|---|---|
+| `00_config.gs` | 冒頭の説明・定数（必ず先頭。ほかのファイルが使う） |
+| `01_entry.gs` | 入口（doGet / doPost） |
+| `02_auth.gs` | Discordログイン・セッション・メンバー表・登録のお願い |
+| `03_read.gs` | 画面に返す状態（getState_）・イマココの索引・購入先リンク |
+| `04_handover_shutter_wish.gs` | 受け渡し・シャッター抽出・欲しい！リクエスト |
+| `05_bank_order.gs` | 朝の所持金確認・個人の並び順 |
+| `06_write.gs` | 操作の反映（applyOps_ / applyOne_） |
+| `07_oshinagaki.gs` | お品書き画像のアップロード・自動取得 |
+| `08_notify_guide_review.gs` | Discord通知・案内・投稿・振り返り |
+| `09_setup.gs` | upgradeSheet・タイムゾーン・シートの非表示・メンバー追加・テスト環境 |
+| `10_report_banktx.gs` | 戻り報告・銀行との授受（先払い含む） |
+| `11_morning_desk.gs` | 朝の受付・カンパ財布 |
+| `12_utils_default_guides.gs` | 小物の関数・案内ページの初期内容 |
 
 ---
 
@@ -183,7 +204,7 @@
 ## 開発の流れ
 
 1. `index.html` を直す → ブラウザで確認（`CONFIG.GAS_URL` はテスト用GASのままでよい）
-2. `Code.gs` を直す → GASエディタに貼り付けて保存 → **やまにデプロイを依頼**
+2. `gas/` の中を直す → `node tools/build-gas.js` で `Code.gs` を作り直す → `Code.gs` をGASエディタに貼り付けて保存 → **やまにデプロイを依頼**
 3. `sw.js` の `CACHE` の番号を上げる
 4. このリポジトリに `index.html` / `sw.js` / `Code.gs` をコミット
 5. スマホで2回再読み込みして確認
