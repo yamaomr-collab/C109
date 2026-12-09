@@ -2582,7 +2582,8 @@ function importCircles_(member, req) {
 // 最後のデータ行の下の空き行を使う。空き行は「集計」の直前に1行だけ残し（集計の数式の範囲がのびるように）、
 // 足りないぶんはその残した空き行の前に挿入する。数式（合計・必要金額など）は最後のデータ行と同じ形で入れる。
 // 戻り値：使える行の最初の行番号（1始まり）。そこから n 行が空いている
-function addDayRows_(sh, n) {
+// force：空き行があっても必ず n 行挿入する（スプシの「行を10追加」。押すたびに増える）
+function addDayRows_(sh, n, force) {
   const all = sh.getDataRange().getValues();
   const F = fields_(all[0]);
   const end = sumRowIdx_(all);            // 「集計」の行（0始まり）。なければ -1
@@ -2590,15 +2591,18 @@ function addDayRows_(sh, n) {
   const has = r => [F.place, F.circle, F.item].some(c => c != null && str_(all[r][c]));
   let lastData = 0;                       // 最後のデータ行（0始まり。0＝見出しだけ）
   for (let r = 1; r < limit; r++) if (has(r)) lastData = r;
-  const start = lastData + 2;             // 書き始める行（1始まり）
+  let start = lastData + 2;               // 書き始める行（1始まり）
   if (end >= 0) {
     const blanks = end - lastData - 1;    // データと「集計」のあいだの空き行
-    const usable = Math.max(0, blanks - 1);
+    const usable = force ? 0 : Math.max(0, blanks - 1);
+    let added = 0;
     if (n > usable) {
-      const need = n - usable;
-      if (blanks >= 1) sh.insertRowsBefore(end, need);   // 残した空き行（＝集計の直前の行。1始まりで end 行目）の前に
-      else sh.insertRowsBefore(end + 1, need);           // 空き行がないときは「集計」の行の前に
+      added = n - usable;
+      if (blanks >= 1) sh.insertRowsBefore(end, added);   // 残した空き行（＝集計の直前の行。1始まりで end 行目）の前に
+      else sh.insertRowsBefore(end + 1, added);           // 空き行がないときは「集計」の行の前に
+      if (force) start = blanks >= 1 ? end : end + 1;     // 挿入した行の先頭
     }
+    extendSumRanges_(sh, lastData + 1, end + 1, end + 1 + added);
   } else {
     sh.insertRowsAfter(lastData + 1, n);
   }
@@ -2619,6 +2623,33 @@ function addDayRows_(sh, n) {
     });
   }
   return start;
+}
+
+// 集計の欄（終わりの行から下）の数式の範囲をのばす。
+// 例：=SUMPRODUCT(D2:D214,P2:P214) で 214 が最後のデータ行なら、行を足したあと D2:D(新しい終わりの行の1つ上) に。
+// のばすのは「最後のデータ行〜終わりの行の1つ上」で終わっている範囲だけ（ほかの範囲・1つのセルの参照はさわらない）
+//   lastRow1：足す前の最後のデータ行、oldEnd1：足す前の終わりの行、newEnd1：足したあとの終わりの行（どれも1始まり）
+function extendSumRanges_(sh, lastRow1, oldEnd1, newEnd1) {
+  const last = sh.getLastRow(), cols = sh.getLastColumn();
+  if (last < newEnd1 || lastRow1 < 2) return 0;
+  const rng = sh.getRange(newEnd1, 1, last - newEnd1 + 1, cols);
+  const fs = rng.getFormulas();
+  const to = newEnd1 - 1;
+  const re = /(\$?[A-Z]{1,3}\$?)(\d+)(\s*:\s*)(\$?[A-Z]{1,3}\$?)(\d+)/g;
+  let n = 0;
+  fs.forEach((row, i) => row.forEach((f, j) => {
+    if (!f) return;
+    // 別のシートを指す範囲（'シート名'!A1:B2）はさわらない
+    const g = f.replace(/('(?:[^']|'')*'|[^\s(),;:'!=+\-*\/&<>^]+)!(\$?[A-Z]{1,3}\$?\d+(?:\s*:\s*\$?[A-Z]{1,3}\$?\d+)?)/g, m => '\u0000' + encodeURIComponent(m) + '\u0000')
+      .replace(re, (m, c1, r1, colon, c2, r2) => {
+        const a = Number(r1), b = Number(r2);
+        if (a <= lastRow1 && b >= lastRow1 && b < oldEnd1 && b !== to) { n++; return `${c1}${r1}${colon}${c2}${to}`; }
+        return m;
+      })
+      .replace(/\u0000([^\u0000]*)\u0000/g, (m, x) => decodeURIComponent(x));
+    if (g !== f) sh.getRange(newEnd1 + i, j + 1).setFormula(g);
+  }));
+  return n;
 }
 
 /* ---------- スプシで行を足す：「集計」のすぐ上の「行を10追加」の行 ---------- */
@@ -2655,7 +2686,7 @@ function onDaySheetEdit(e) {
     if (!isAddRow_(sh.getRange(e.range.getRow(), 1, 1, 1).getValues()[0])) return;
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
-    try { addDayRows_(sh, ADD_ROWS); } finally { lock.releaseLock(); }
+    try { addDayRows_(sh, ADD_ROWS, true); } finally { lock.releaseLock(); }
     // 行が増えたので、チェックボックスの行は下にずれている
     const all = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
     const r = all.findIndex((v, i) => i && isAddRow_(v));
