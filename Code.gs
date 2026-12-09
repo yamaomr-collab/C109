@@ -501,7 +501,7 @@ function getHandover_(ss, day) {
 function setHandover_(ss, member, op) {
   let sh = ss.getSheetByName(HANDOVER_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(HANDOVER_SHEET);
+    sh = newSheet_(ss, HANDOVER_SHEET);
     sh.getRange(1, 1, 1, 8).setValues([['日', '行', 'サークル', '依頼者', '購入者', '渡した時刻', '記録者', 'ID']]).setFontWeight('bold');
   }
   if (!str_(sh.getRange(1, 8).getValue())) sh.getRange(1, 8).setValue('ID').setFontWeight('bold');
@@ -524,7 +524,7 @@ function setHandover_(ss, member, op) {
 function shutterSheet_(ss) {
   let sh = ss.getSheetByName(SHUTTER_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(SHUTTER_SHEET);
+    sh = newSheet_(ss, SHUTTER_SHEET);
     sh.getRange(1, 1, 1, SHUTTER_HEADER.length).setValues([SHUTTER_HEADER]).setFontWeight('bold').setBackground('#fff2cc');
     const rows = [];
     daySheets_(ss).forEach(d => SHUTTER_LINES.forEach(l => rows.push([d, l, '', '', '', '', '', ''])));
@@ -582,7 +582,7 @@ const WISH_HEADER = ['ID', '日', '行', 'サークル', '頒布物', '依頼者
 
 function wishSheet_(ss) {
   let sh = ss.getSheetByName(WISH_SHEET);
-  if (!sh) { sh = ss.insertSheet(WISH_SHEET); sh.getRange(1, 1, 1, WISH_HEADER.length).setValues([WISH_HEADER]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  if (!sh) { sh = newSheet_(ss, WISH_SHEET); sh.getRange(1, 1, 1, WISH_HEADER.length).setValues([WISH_HEADER]).setFontWeight('bold'); sh.setFrozenRows(1); }
   return sh;
 }
 
@@ -692,7 +692,7 @@ function bankCheck_(member, req) {
   const ss = ss_();
   let sh = ss.getSheetByName(BANK_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(BANK_SHEET);
+    sh = newSheet_(ss, BANK_SHEET);
     sh.getRange(1, 1, 1, 6).setValues([['日', '名前', '必要額', '上乗せ', '合計', '確認時刻']]).setFontWeight('bold');
   }
   const day = String(req.day || '');
@@ -731,7 +731,7 @@ function getOrder_(ss, me, day) {
 
 function saveOrder_(ss, me, day, keys) {
   let sh = ss.getSheetByName(ORDER_SHEET);
-  if (!sh) { sh = ss.insertSheet(ORDER_SHEET); sh.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]); }
+  if (!sh) { sh = newSheet_(ss, ORDER_SHEET); sh.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]); }
   const vals = sh.getDataRange().getValues();
   const rowVals = [me, day, JSON.stringify(keys || []), new Date()];
   for (let i = 1; i < vals.length; i++) {
@@ -1167,7 +1167,7 @@ function fetchOshiForRow_(ss, ctx, row, member, pasted) {
 
 function logFetch_(ss, day, row, circle, link, result) {
   let sh = ss.getSheetByName(OSHI_FETCH_SHEET);
-  if (!sh) { sh = ss.insertSheet(OSHI_FETCH_SHEET); sh.getRange(1, 1, 1, 6).setValues([['日時', '日', '行', 'サークル', 'リンク', '結果']]).setFontWeight('bold'); }
+  if (!sh) { sh = newSheet_(ss, OSHI_FETCH_SHEET); sh.getRange(1, 1, 1, 6).setValues([['日時', '日', '行', 'サークル', 'リンク', '結果']]).setFontWeight('bold'); }
   sh.appendRow([new Date(), day, row, circle, link, result]);
 }
 
@@ -1443,7 +1443,7 @@ function savePost_(member, req) {
   if (!text) throw new Error('内容が空です');
   const ss = ss_();
   let sh = ss.getSheetByName(POST_SHEET);
-  if (!sh) { sh = ss.insertSheet(POST_SHEET); sh.getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]); }
+  if (!sh) { sh = newSheet_(ss, POST_SHEET); sh.getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]); }
   sh.appendRow([new Date(), member, kind, text]);
   if (kind === 'トラブル') sendChannel_({ text: `🚨 トラブル報告（${member}）\n${text}` });
   return { saved: true };
@@ -1456,7 +1456,7 @@ function buildReview() {
   const rows = ss.getSheetByName(LOG_SHEET).getDataRange().getValues().slice(1)
     .filter(r => ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0);
   let sh = ss.getSheetByName('振り返り');
-  if (!sh) sh = ss.insertSheet('振り返り');
+  if (!sh) sh = newSheet_(ss, '振り返り');
   sh.clear();
   const out = [['完了時刻', '日', '実行者', 'ホール', '対象', '結果', '前の完了からの分', '並び時間(分)']]
     .concat(rows.map(r => [r[0], r[1], r[5], r[10], r[4], r[6], r[7], r[8]]));
@@ -1494,7 +1494,7 @@ function upgradeSheet() {
 
   let ms = ss.getSheetByName(MEMBER_SHEET);
   if (!ms) {
-    ms = ss.insertSheet(MEMBER_SHEET);
+    ms = newSheet_(ss, MEMBER_SHEET);
     ms.getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
   }
   ms.getRange(1, 1, 1, 4).setValues([['名前', 'Discord ID（数字・文字列として入力）', 'チーム', '幹部（○を入れる）']]);
@@ -1502,15 +1502,15 @@ function upgradeSheet() {
   ms.setColumnWidth(2, 260);
 
   let log = ss.getSheetByName(LOG_SHEET);
-  if (!log) { log = ss.insertSheet(LOG_SHEET); log.setFrozenRows(1); }
+  if (!log) { log = newSheet_(ss, LOG_SHEET); log.setFrozenRows(1); }
   log.getRange(1, 1, 1, LOG_HEADER.length).setValues([LOG_HEADER]).setFontWeight('bold');
 
   if (!ss.getSheetByName(ORDER_SHEET)) {
-    const os = ss.insertSheet(ORDER_SHEET);
+    const os = newSheet_(ss, ORDER_SHEET);
     os.getRange(1, 1, 1, 4).setValues([['名前', '日', '並び順(JSON)', '更新時刻']]);
   }
   if (!ss.getSheetByName(GUIDE_SHEET)) {
-    const gs = ss.insertSheet(GUIDE_SHEET);
+    const gs = newSheet_(ss, GUIDE_SHEET);
     gs.getRange(1, 1, 1, 5).setValues([['順番', 'アイコン', 'タイトル', '対象（全員/メンバー/幹部）', '本文（Markdown）']]).setFontWeight('bold');
     gs.getRange(2, 1, DEFAULT_GUIDES.length, 5).setValues(DEFAULT_GUIDES);
     gs.setColumnWidth(3, 240); gs.setColumnWidth(5, 600);
@@ -1519,10 +1519,56 @@ function upgradeSheet() {
   }
   shutterSheet_(ss);
   if (!ss.getSheetByName(POST_SHEET)) {
-    ss.insertSheet(POST_SHEET).getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]).setFontWeight('bold');
+    newSheet_(ss, POST_SHEET).getRange(1, 1, 1, 4).setValues([['日時', '名前', '種類', '内容']]).setFontWeight('bold');
   }
+  hideAppSheets_(ss);
+  hideResultColumns_(ss);
   CacheService.getScriptCache().remove('members');
 }
+
+/* ========== アプリが作るシートは非表示に ========== */
+// みんなが事前に触るシート（日別シートなど）だけが見えるように、アプリ用のシートは作った時点で非表示にする。
+// 幹部が中身を見たいときは、スプシの「表示 → 非表示のシート」か、showAppSheets を実行
+const APP_SHEETS = [MEMBER_SHEET, LOG_SHEET, ORDER_SHEET, GUIDE_SHEET, POST_SHEET, HANDOVER_SHEET, BANK_SHEET, WISH_SHEET,
+  SHUTTER_SHEET, MORNING_SHEET, WALLET_SHEET, BANKTX_SHEET, REPORT_SHEET, 'お品書き取得', '振り返り'];
+function newSheet_(ss, name) {
+  const sh = ss.insertSheet(name);
+  try { sh.hideSheet(); } catch (e) { /* 見えるシートが他にないときは隠せない */ }
+  return sh;
+}
+// タブがオレンジ系のシートは、みんなが使うシートなので隠さない
+function isOrangeTab_(sh) {
+  const m = String(sh.getTabColor() || '').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return false;
+  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
+  return r >= 200 && g >= 80 && g <= 200 && b <= 100;
+}
+function hideAppSheets_(ss) {
+  APP_SHEETS.forEach(n => {
+    const sh = ss.getSheetByName(n);
+    if (sh && !sh.isSheetHidden() && !isOrangeTab_(sh)) { try { sh.hideSheet(); } catch (e) {} }
+  });
+}
+// 日別シートで、アプリが書き込む列（状況〜ID）を隠す。みんなが入力する列だけが見えるように
+function hideResultColumns_(ss) {
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
+    RESULT_COLS.concat(['振替先']).forEach(c => { const i = header.indexOf(c); if (i >= 0) sh.hideColumns(i + 1); });
+  });
+}
+// 幹部用（エディタから手動で実行）：隠したシート・列をいったん表示する／もう一度隠す
+function showAppSheets() { const ss = ss_(); APP_SHEETS.forEach(n => { const sh = ss.getSheetByName(n); if (sh) sh.showSheet(); }); }
+function hideAppSheets() { hideAppSheets_(ss_()); }
+function showResultColumns() {
+  const ss = ss_();
+  daySheets_(ss).forEach(name => {
+    const sh = ss.getSheetByName(name);
+    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(firstLine_);
+    RESULT_COLS.forEach(c => { const i = header.indexOf(c); if (i >= 0) sh.showColumns(i + 1); });
+  });
+}
+function hideResultColumns() { hideResultColumns_(ss_()); }
 
 /* ========== メンバー追加 ========== */
 
@@ -1602,7 +1648,7 @@ function setupPrototype() {
   const items = ['新刊セット', '新刊', 'アクリルスタンド', 'タペストリー', '既刊セット', 'ポストカード'];
 
   ['1日目_29日(火)', '2日目_30日(水)'].forEach((name, d) => {
-    const sh = ss.insertSheet(name);
+    const sh = ss.insertSheet(name); // 日別シート（試作のダミー）は表示のまま
     sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold').setWrap(true);
     const rows = [];
     for (let i = 0; i < 24; i++) {
@@ -1635,7 +1681,7 @@ function setupPrototype() {
 function reportSheet_(ss) {
   let sh = ss.getSheetByName(REPORT_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(REPORT_SHEET);
+    sh = newSheet_(ss, REPORT_SHEET);
     sh.getRange(1, 1, 1, REPORT_HEADER.length).setValues([REPORT_HEADER]).setFontWeight('bold').setBackground('#ead1dc');
     sh.setFrozenRows(1);
   }
@@ -1690,7 +1736,7 @@ function setReport_(ss, member, op) {
 function bankTxSheet_(ss) {
   let sh = ss.getSheetByName(BANKTX_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(BANKTX_SHEET);
+    sh = newSheet_(ss, BANKTX_SHEET);
     sh.getRange(1, 1, 1, BANKTX_HEADER.length).setValues([BANKTX_HEADER]).setFontWeight('bold').setBackground('#cfe2f3');
     sh.setFrozenRows(1);
   }
@@ -1802,7 +1848,7 @@ const dayLabel_ = day => String(day || '').split('_')[0].normalize('NFKC'); // '
 function morningSheet_(ss) {
   let sh = ss.getSheetByName(MORNING_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(MORNING_SHEET);
+    sh = newSheet_(ss, MORNING_SHEET);
     sh.getRange(1, 1, 1, MORNING_HEADER.length).setValues([MORNING_HEADER]).setFontWeight('bold').setBackground('#fce5cd');
     sh.setFrozenRows(1);
     sh.getRange('F:F').setNumberFormat('HH:mm');
@@ -1812,7 +1858,7 @@ function morningSheet_(ss) {
 function walletSheet_(ss) {
   let sh = ss.getSheetByName(WALLET_SHEET);
   if (!sh) {
-    sh = ss.insertSheet(WALLET_SHEET);
+    sh = newSheet_(ss, WALLET_SHEET);
     sh.getRange(1, 1, 1, WALLET_HEADER.length).setValues([WALLET_HEADER]).setFontWeight('bold').setBackground('#d9ead3');
     sh.setFrozenRows(1);
     sh.getRange('A:A').setNumberFormat('M/d HH:mm');

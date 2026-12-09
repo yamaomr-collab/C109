@@ -160,6 +160,8 @@
 
 | 関数 | 用途 |
 |---|---|
+| `showAppSheets` / `hideAppSheets` | アプリ用シート（メンバー・当日ログなど）を表示／非表示に（ふだんは非表示） |
+| `showResultColumns` / `hideResultColumns` | 日別シートのアプリ用の列（状況〜ID）を表示／非表示に |
 | `setupPrototype` | テスト用スプシをダミーデータ入りで新規作成し、接続先にする |
 | `upgradeSheet` | 接続先スプシに結果列・各シートを追加（何度実行しても安全） |
 | `addMemberRun` / `addMember(名前, チーム)` | メンバー追加（メンバーシート＋日別シートの希望列） |
