@@ -437,7 +437,7 @@ function dayRuleSpecs_(F, last) {
     const a = colLetter_(F.place + 1);
     want.push({ formula: `=REGEXMATCH(TO_TEXT(${a}2),"未入力")`, color: MISSING_AB_COLOR, rect: [2, F.place + 1, last - 1, 1] });
   }
-  const mcols = Object.keys(F.m || {}).map(m => F.m[m]).sort((x, y) => x - y);
+  const mcols = Object.keys(F.m || {}).map(m => F.m[m]).filter(c => c != null).sort((x, y) => x - y); // メンバー表にいても列がない人は null
   if (F.priority != null && F.circle != null && mcols.length) {
     const u = colLetter_(F.priority + 1), b = colLetter_(F.circle + 1);
     const c0 = mcols[0], c1 = mcols[mcols.length - 1], e = colLetter_(c0 + 1);
@@ -459,8 +459,16 @@ function ensureDayRules_(sh, F) {
     const c = r.getBooleanCondition();
     return c && String(c.getCriteriaType()) === String(SpreadsheetApp.BooleanCriteria.CUSTOM_FORMULA) ? String(c.getCriteriaValues()[0]) : '';
   };
-  let changed = false;
-  dayRuleSpecs_(F, last).forEach(w => {
+  const specs = dayRuleSpecs_(F, last);
+  // 前の版が入れた優先度のルールで、今の式と違うもの（列の位置がずれていたもの）は外す
+  const OURS = /^=AND\([A-Z]+2<>"",\$[A-Z]+2="[SAB]",COUNTUNIQUEIFS\(/;
+  const before = rules.length;
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const f = formulaOf(rules[i]);
+    if (OURS.test(f) && !specs.some(w => w.formula === f)) rules.splice(i, 1);
+  }
+  let changed = rules.length !== before;
+  specs.forEach(w => {
     const range = sh.getRange(w.rect[0], w.rect[1], w.rect[2], w.rect[3]);
     const i = rules.findIndex(r => formulaOf(r) === w.formula);
     if (i >= 0) {
