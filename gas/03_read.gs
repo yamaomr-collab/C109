@@ -31,6 +31,28 @@ function isYellow_(hex) {
 
 function firstLine_(h) { return String(h).split('\n')[0].trim(); }
 
+// 日別シートの「＜集計＞」の行：アプリが使うのはこの行の上まで（下は人が作った集計の欄）。
+// 左の3列のどこかに「集計」「<集計>」「＜集計＞」とだけ書いてある最初の行。0始まりの行番号、なければ -1
+const SUM_MARK_ = /^[<＜〈【\[]?\s*集計\s*[>＞〉】\]]?$/;
+function sumRowIdx_(values) {
+  for (let r = 1; r < values.length; r++) {
+    for (let c = 0; c < Math.min(3, values[r].length); c++) if (SUM_MARK_.test(String(values[r][c]).normalize('NFKC').trim())) return r;
+  }
+  return -1;
+}
+// 日別シートの値（見出し＋「集計」の上まで）。F があれば、集計の欄にうっかり付いたIDを消す
+function dayValues_(sh, F) {
+  const all = sh.getDataRange().getValues();
+  const end = sumRowIdx_(all);
+  if (end < 0) return all;
+  if (F && F.iid != null) {
+    const ids = [];
+    for (let r = end; r < all.length; r++) if (/^i[0-9a-z]{6,}$/.test(str_(all[r][F.iid]))) ids.push(r + 1);
+    if (ids.length) sh.getRangeList(ids.map(r => colLetter_(F.iid + 1) + r)).clearContent();
+  }
+  return all.slice(0, end);
+}
+
 function members_() { return memberMap_().names; }
 
 function fields_(header) {
@@ -79,7 +101,7 @@ function getState_(day, me) {
   if (!day || days.indexOf(day) < 0) day = days[0];
   const sh = ss.getSheetByName(day);
   const F = fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
-  const values = ensureIds_(sh, F, sh.getDataRange().getValues());
+  const values = ensureIds_(sh, F, dayValues_(sh, F));
   const at = (v, k) => (F[k] == null ? '' : v[F[k]]);
   const links = readLinks_(sh, F, values.length, day);
   // 黄色の塗りつぶし＝シャッター（スプシの運用ルール）。種類が空のときに使う

@@ -15,6 +15,7 @@ function upgradeSheet() {
     if (sh.getMaxColumns() < lastCol + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), lastCol + missing.length - sh.getMaxColumns());
     sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setBackground('#e8f0fe').setFontWeight('bold');
   });
+  setupAddRowBoxes_(ss); // 「集計」の行に「行を追加」のチェックボックス＋編集トリガー
   morningSheet_(ss);
   walletSheet_(ss);
   bankTxSheet_(ss);
@@ -23,7 +24,7 @@ function upgradeSheet() {
   daySheets_(ss).forEach(name => {
     const sh = ss.getSheetByName(name);
     const F = fields_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
-    ensureIds_(sh, F, sh.getDataRange().getValues());
+    ensureIds_(sh, F, dayValues_(sh, F));
   });
 
   // メンバー表：なければ作る。あるときは見出しを書き換えない（幹部が列を足したり並べ替えたりしているため）

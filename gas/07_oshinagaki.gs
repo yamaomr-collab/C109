@@ -169,7 +169,7 @@ function autoFetchOshi() {
   let done = 0;
   for (const day of daySheets_(ss)) {
     const ctx = dayCtx_(ss, {}, day);
-    const values = ctx.sh.getDataRange().getValues();
+    const values = dayValues_(ctx.sh);
     const links = readLinks_(ctx.sh, ctx.F, values.length, day);
     for (let r = 1; r < values.length; r++) {
       if (Date.now() - start > 4.5 * 60 * 1000) return Logger.log(`時間切れで中断（${done}行処理）。次回の実行で続きから`);
@@ -193,7 +193,7 @@ function fetchOshiDay_(member, req) {
   const start = Date.now();
   const ss = ss_();
   const ctx = dayCtx_(ss, {}, req.day);
-  const values = ctx.sh.getDataRange().getValues();
+  const values = dayValues_(ctx.sh);
   const links = readLinks_(ctx.sh, ctx.F, values.length, req.day);
   let tried = 0, added = 0, rest = 0;
   for (let r = 1; r < values.length; r++) {
@@ -217,7 +217,7 @@ function cleanGenericOshi_(member) {
   const entries = []; // { day, row, url, id }
   daySheets_(ss).forEach(day => {
     const ctx = dayCtx_(ss, {}, day);
-    const vals = ctx.sh.getDataRange().getValues();
+    const vals = dayValues_(ctx.sh);
     for (let r = 1; r < vals.length; r++) {
       str_(vals[r][ctx.F.oshi]).split(/\s+/).filter(Boolean).forEach(url => {
         const m = url.match(/[?&]id=([\w-]+)/);

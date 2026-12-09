@@ -93,6 +93,12 @@ function readRow_(ctx, op) {
     row = ctx.idMap[op.iid];
   }
   if (!(row >= 2)) throw new Error('行番号が不正です');
+  if (ctx.sumRow == null) { // 「集計」の行（1始まり）。この行から下には書き込まない
+    const n = sh.getLastRow();
+    const end = n ? sumRowIdx_(sh.getRange(1, 1, n, Math.min(3, sh.getLastColumn())).getValues()) : -1;
+    ctx.sumRow = end < 0 ? Infinity : end + 1;
+  }
+  if (row >= ctx.sumRow) throw new Error('集計の欄の行には書き込めません: ' + (op.circle || row));
   const v = sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0];
   if (op.circle != null && str_(v[F.circle]) !== String(op.circle)) {
     throw new Error('行がずれています（サークル名が違います）: ' + op.circle);
