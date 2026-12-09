@@ -114,7 +114,7 @@ function getState_(day, me) {
   const mm = memberMap_();
   const role = mm.admin[me] ? 'admin' : 'member';
   return {
-    day, days, members: mm.names, teams: mm.team, items, isAdmin: role === 'admin',
+    day, days, members: mm.names, teams: teamsFor_(mm, day), items, isAdmin: role === 'admin',
     guides: getGuides_(ss, role),
     myOrder: getOrder_(ss, me, day),
     handover: getHandover_(ss, day),
@@ -127,7 +127,7 @@ function getState_(day, me) {
     shutter: getShutter_(ss, day),
     wishDeadline: (wishDeadline_(day) || '') && wishDeadline_(day).toISOString(),
     log: recentLog_(ss, 40),
-    latest: latestByMember_(ss, day, mm.team),
+    latest: latestByMember_(ss, day, teamsFor_(mm, day)),
     tzWarn: role === 'admin' ? tzWarn_(ss) : '',
     serverTime: new Date().toISOString(), serverVersion: SERVER_VERSION,
   };

@@ -19,7 +19,7 @@
 const SERVER_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（index.html の APP_VERSION と同じ値にする）
 const PROP = PropertiesService.getScriptProperties();
 const LOG_SHEET = '当日ログ';
-const MEMBER_SHEET = 'メンバー';
+const MEMBER_SHEET = '(幹)メンバー'; // 旧名「メンバー」や、名前に「メンバー」を含むシートも探す（memberSheet_）
 const ORDER_SHEET = '並び順';
 const GUIDE_SHEET = '案内';
 const POST_SHEET = '投稿';

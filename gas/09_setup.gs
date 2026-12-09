@@ -26,14 +26,15 @@ function upgradeSheet() {
     ensureIds_(sh, F, sh.getDataRange().getValues());
   });
 
-  let ms = ss.getSheetByName(MEMBER_SHEET);
+  // メンバー表：なければ作る。あるときは見出しを書き換えない（幹部が列を足したり並べ替えたりしているため）
+  let ms = memberSheet_(ss);
   if (!ms) {
-    ms = newSheet_(ss, MEMBER_SHEET);
+    ms = ss.insertSheet(MEMBER_SHEET); // 幹部が直接さわる表なので隠さない
+    ms.getRange(1, 1, 1, MEMBER_HEADER.length).setValues([MEMBER_HEADER]).setFontWeight('bold');
     ms.getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
   }
-  ms.getRange(1, 1, 1, 4).setValues([['名前', 'Discord ID（数字・文字列として入力）', 'チーム', '幹部（○を入れる）']]);
-  ms.getRange(2, 2, 60, 1).setNumberFormat('@');
-  ms.setColumnWidth(2, 260);
+  const mcol = memberCols_(ms.getRange(1, 1, 1, Math.max(1, ms.getLastColumn())).getValues()[0]);
+  if (mcol.id != null) { ms.getRange(2, mcol.id + 1, 100, 1).setNumberFormat('@'); ms.setColumnWidth(mcol.id + 1, 260); }
 
   let log = ss.getSheetByName(LOG_SHEET);
   if (!log) { log = newSheet_(ss, LOG_SHEET); log.setFrozenRows(1); }
@@ -107,7 +108,8 @@ function fixSheetTimezone() {
 /* ========== アプリが作るシートは非表示に ========== */
 // みんなが事前に触るシート（日別シートなど）だけが見えるように、アプリ用のシートは作った時点で非表示にする。
 // 幹部が中身を見たいときは、スプシの「表示 → 非表示のシート」か、showAppSheets を実行
-const APP_SHEETS = [MEMBER_SHEET, LOG_SHEET, ORDER_SHEET, GUIDE_SHEET, POST_SHEET, HANDOVER_SHEET, BANK_SHEET, WISH_SHEET,
+// メンバー表（(幹)メンバー）は幹部が直接さわるので隠さない
+const APP_SHEETS = [LOG_SHEET, ORDER_SHEET, GUIDE_SHEET, POST_SHEET, HANDOVER_SHEET, BANK_SHEET, WISH_SHEET,
   SHUTTER_SHEET, MORNING_SHEET, WALLET_SHEET, BANKTX_SHEET, REPORT_SHEET, 'お品書き取得', '振り返り'];
 function newSheet_(ss, name) {
   const sh = ss.insertSheet(name);
@@ -160,11 +162,16 @@ function addMember(name, team) {
   name = String(name || '').trim();
   if (!name) throw new Error('名前を指定してください');
   const ss = ss_();
-  const ms = ss.getSheetByName(MEMBER_SHEET);
-  const names = ms.getDataRange().getDisplayValues().slice(1).map(r => String(r[0]).trim());
+  const ms = memberSheet_(ss);
+  const all = ms.getDataRange().getDisplayValues();
+  const col = memberCols_(all[0] || []);
+  const names = all.slice(1).map(r => String(r[col.name]).trim());
   if (names.indexOf(name) < 0) {
-    ms.appendRow([name, '', team || '', '']);
-    ms.getRange(ms.getLastRow(), 2).setNumberFormat('@');
+    const row = new Array(Math.max(1, ms.getLastColumn())).fill('');
+    row[col.name] = name;
+    if (col.team != null && team) row[col.team] = team; // 日ごとのチームは幹部がシートで決める
+    ms.appendRow(row);
+    if (col.id != null) ms.getRange(ms.getLastRow(), col.id + 1).setNumberFormat('@');
   }
   daySheets_(ss).forEach(sn => {
     const sh = ss.getSheetByName(sn);
@@ -213,6 +220,7 @@ function setupPrototype() {
   const ss = SpreadsheetApp.create('C109_買い物管理_試作');
   PROP.setProperty('SPREADSHEET_ID', ss.getId());
   ss.getActiveSheet().setName(MEMBER_SHEET);
+  ss.getSheetByName(MEMBER_SHEET).getRange(1, 1, 1, MEMBER_HEADER.length).setValues([MEMBER_HEADER]).setFontWeight('bold');
   ss.getSheetByName(MEMBER_SHEET).getRange(2, 1, DEFAULT_MEMBERS.length, 1).setValues(DEFAULT_MEMBERS.map(m => [m]));
 
   const header = ['配置\n小文字注意\n\n※黄色塗りつぶしは\nシャッターサークル', 'サークル名', '頒布物', '価格']
