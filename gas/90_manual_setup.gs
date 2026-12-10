@@ -17,6 +17,7 @@ function upgradeSheet() {
   });
   setupAddRowBoxes_(ss); // 「集計」の行に「行を追加」のチェックボックス＋編集トリガー
   csvImportSheet_(ss); // スプシだけでCSVを取り込むシート（表示のまま）
+  printListSheet_(ss); // お品書きリスト・依頼物リストをPDFにするシート（表示のまま）
   daySheets_(ss).forEach(name => ensureDayRules_(ss.getSheetByName(name))); // 「未入力」の配置を赤・優先度の上限（条件付き書式）
   morningSheet_(ss);
   walletSheet_(ss);

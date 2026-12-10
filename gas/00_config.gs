@@ -14,6 +14,7 @@
  *   NOTIFY_DONE            … "1" で「購入完了」もチャンネルに通知
  *   NOTIFY_REQUESTER_DONE  … "1" で「購入完了」も依頼者にDM（既定は完売・一部・買わないのみ）
  *   OSHI_FOLDER_ID         … お品書き画像の保存先フォルダ（初回アップロード時に自動作成）
+ *   LIST_FOLDER_ID         … 「リスト印刷」で作るPDFの保存先フォルダ（初回に自動作成）
  */
 
 const SERVER_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（index.html の APP_VERSION と同じ値にする）
