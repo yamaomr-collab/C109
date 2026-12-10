@@ -292,6 +292,9 @@
   .msbody { padding: 3px 5px !important; }
   .msrow.on { background: var(--panel2); outline: 2px solid var(--accent); outline-offset: -2px; }
   .msrow.dim { opacity: .55; }
+  .mapside .msrow { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .msrow.dragging { background: var(--panel2); box-shadow: 0 4px 14px rgba(0,0,0,.45); position: relative; z-index: 2; transform: scale(1.03); }
+  .mapside.sorting { touch-action: none; }
   .msbar { flex: 0 0 7px; }
   .msbody { flex: 1; min-width: 0; padding: 4px 6px; }
   .msl { font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
@@ -333,7 +336,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v56'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v57'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -3067,7 +3070,7 @@ function renderMap() {
   const nOf = h => (byHall[h] || []).filter(s => !s.later).length;
   const bar = `<div class="mapbar">
     <button class="mbtn" onclick="mapSetFull(${!mapFull})" aria-label="${mapFull ? '全画面をやめる' : '全画面'}">${mapFull ? '✕' : '⛶'}</button>
-    <span class="seg mapmode"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図</button></span>
+    <span class="seg mapmode"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番(仮)</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図</button></span>
     <select class="mhall" onchange="mapSetHall(this.value)">${MAP_HALLS.map(h => `<option value="${h}" ${h === hall ? 'selected' : ''}>${h}${mapMode === 'route' && nOf(h) ? `（${nOf(h)}）` : ''}</option>`).join('')}</select>
     <button class="mbtn" onclick="mapMenu()" aria-label="そのほかの操作">⋯</button></div>`;
   const zoom = `<div class="mapzoom"><button onclick="mapSetZoom(-1)" aria-label="縮小">－</button><button onclick="mapSetZoom(1)" aria-label="拡大">＋</button></div>`;
@@ -3089,18 +3092,18 @@ function mapMenu() {
   let body;
   if (mapMode === 'route') {
     const V = R && R.variants && R.variants[v];
-    body = `${V ? `<div class="item">${esc(hall)}：${V.order.length}か所・歩く距離 約${Math.round(V.total * MAP_M_PER_UNIT / 10) * 10}m（目安）</div>
+    body = `${V ? `<div class="item">${esc(hall)}：${V.order.length}か所。この順番は、地図から機械で作った目安です（混雑・列・シャッターの動きは考えていません）</div>
       <div class="seg" style="margin-top:8px"><button class="${v === 0 ? 'on' : ''}" onclick="closeSheet();mapSetVariant(0)">最短</button><button class="${v === 1 ? 'on' : ''}" onclick="closeSheet();mapSetVariant(1)">優先度を先に</button></div>` : `<div class="item">${esc(hall)} に未完了の自分の担当はありません</div>`}
       <div class="grid"><button class="btn" onclick="closeSheet();mapPickStart=true;render()">📍 スタート地点を選ぶ</button>
       <button class="btn" ${R && R.start != null ? '' : 'disabled'} onclick="closeSheet();mapClearStart()">スタートを消す</button>
       ${V ? '<button class="btn pri" style="grid-column:1/-1" onclick="closeSheet();mapApplyOrder()">この順番を「自分」の並び順にする</button>' : ''}</div>${miss}
-      <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
+      <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
   } else {
     body = `<div class="grid"><button class="btn" onclick="closeSheet();mapPaintMine()">自分の担当を塗る</button><button class="btn" onclick="closeSheet();mapPaintClear()">色を全部消す</button></div>
       <div class="note">薄い灰色＝グループの買い物リスト（スプシ）にあるスペース。長押しで色を選ぶと、右の一覧に追加されます。右の一覧は自分が色をぬったスペースだけ。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。</div>`;
   }
-  showSheet(`<h3>地図：${mapMode === 'route' ? '回る順番' : '白地図'}</h3>${body}
-    <div class="note">マスをタップ＝下に詳細、長押し＝色をぬる（一覧に追加）。2本指で拡大・縮小。a/b は番号が増える向きに a→b（お誕生日席は左右）。</div>`);
+  showSheet(`<h3>地図：${mapMode === 'route' ? '回る順番(仮)' : '白地図'}</h3>${body}
+    <div class="note">マスをタップ＝下に詳細、長押し＝色をぬる（一覧に追加）。白地図の右の一覧は長押しで上下に並べかえ。2本指で拡大・縮小。a/b は番号が増える向きに a→b（お誕生日席は左右）。</div>`);
 }
 
 // 右の一覧の行。回る順番＝ルートの順。白地図＝買い物リストにあるこのホールのサークル＋色をぬったスペース
@@ -3114,7 +3117,7 @@ function mapSideEntries(D, R, v) {
         const s = R.stops[si];
         out.push({ b: s.c.b, n: s.c.n, ab: s.ab, label: s.label, color: MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR[''], no: k + 1,
           name: s.items[0].circle + (s.items.length > 1 ? ` ほか${s.items.length - 1}` : ''),
-          sub: (s.shutter ? '🚪' : '') + (s.prio || '') + ' ' + (k || R.start != null ? '約' + Math.round(V.legs[k] * MAP_M_PER_UNIT) + 'm' : '') });
+          sub: (s.shutter ? '🚪シャッター ' : '') + (s.prio ? '優先度' + s.prio : '') });
       });
     }
     R.later.forEach(s => out.push({ b: s.c.b, n: s.c.n, ab: s.ab, label: s.label, color: '', no: '', name: s.items[0].circle, sub: '後回し', dim: true }));
@@ -3122,21 +3125,27 @@ function mapSideEntries(D, R, v) {
   }
   // 白地図：自分が色をぬったスペースだけ（サークル名は買い物リストにあれば出す）
   const paint = ls.get(mapPaintKey(D.hall), {});
-  const order = Object.keys(D.blocks);
+  const order = Object.keys(D.blocks), pos = {};
+  ls.get(mapPaintKey(D.hall) + '_order', []).forEach((k, i) => { pos[k] = i; });
   return Object.keys(paint).map(k => {
     const m = k.match(/^(.+?)(\d+)([ab]?)$/);
     if (!m || !D.cells[m[1] + m[2]]) return null;
     const n = Number(m[2]);
     const names = mapItemsAt(D.hall, m[1], n, m[3]).map(it => it.circle).filter((x, i, a) => a.indexOf(x) === i);
     return { b: m[1], n, ab: m[3], label: mapLabel(D.hall, m[1], n, m[3]), color: paint[k], no: '', name: names.join('・'), sub: '' };
-  }).filter(Boolean).sort((a, b) => (order.indexOf(a.b) - order.indexOf(b.b)) || (a.n - b.n) || a.ab.localeCompare(b.ab));
+  }).filter(Boolean).sort((a, b) => {
+    // 長押しで並べかえた順（なければ配置の順。あとから追加したものは後ろ）
+    const ia = pos[a.b + a.n + a.ab], ib = pos[b.b + b.n + b.ab];
+    if (ia != null || ib != null) return (ia == null ? 1e6 : ia) - (ib == null ? 1e6 : ib);
+    return (order.indexOf(a.b) - order.indexOf(b.b)) || (a.n - b.n) || a.ab.localeCompare(b.ab);
+  });
 }
 function mapSideList(D, R, v) {
   const list = mapSideEntries(D, R, v);
   if (!list.length) return `<div class="mapside-empty">${mapMode === 'route' ? 'このホールに未完了の自分の担当はありません' : '色をぬったスペースはまだありません。灰色のマス（グループの買い物リスト）や好きなマスを長押しして、色を選ぶとここに出ます'}</div>`;
   return list.map(e => {
     const on = mapSel && mapSel.b === e.b && mapSel.n === e.n && (mapSel.ab || '') === (e.ab || '');
-    return `<div class="msrow ${on ? 'on' : ''} ${e.dim ? 'dim' : ''}" data-k="${esc(e.b + e.n + e.ab)}" onclick="mapSelect('${esc(e.b)}',${e.n},'${e.ab}',true)">
+    return `<div class="msrow ${on ? 'on' : ''} ${e.dim ? 'dim' : ''}" data-k="${esc(e.b + e.n + e.ab)}" onclick="if(Date.now()>=mapSwallow)mapSelect('${esc(e.b)}',${e.n},'${e.ab}',true)">
       <span class="msbar" style="background:${e.color || 'transparent'}"></span>
       <div class="msbody"><div class="msl">${e.no ? `<b class="msno" style="background:${e.color}">${e.no}</b>` : ''}${esc(e.label.slice(1))}</div>
       <div class="msn">${esc(e.name || (mapMode === 'paint' ? '' : '（リストになし）'))}</div>${e.sub && e.sub.trim() ? `<div class="mss">${esc(e.sub)}</div>` : ''}</div></div>`;
@@ -3208,10 +3217,46 @@ function mapAfterRender() {
   mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom };
   const side = document.getElementById('mapside');
   if (side && mapSideScroll != null) side.scrollTop = mapSideScroll;
-  if (side) side.onscroll = () => { mapSideScroll = side.scrollTop; };
+  if (side) { side.onscroll = () => { mapSideScroll = side.scrollTop; }; mapBindSideDrag(side); }
   mapBindGestures(b);
 }
 let mapSideScroll = null;
+// 白地図の右の一覧：長押しで持ち上げて、上下に動かして並べかえる（順番は端末に保存）
+function mapBindSideDrag(side) {
+  if (mapMode !== 'paint') return;
+  let hold = null, drag = null;
+  const rows = () => [...side.querySelectorAll('.msrow')];
+  const stopHold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
+  side.addEventListener('pointerdown', e => {
+    const row = e.target.closest('.msrow'); if (!row || !e.isPrimary) return;
+    stopHold();
+    hold = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
+      hold = null;
+      drag = { row, y: e.clientY };
+      row.classList.add('dragging'); side.classList.add('sorting');
+      if (navigator.vibrate) try { navigator.vibrate(15); } catch (x) {}
+    }, 450) };
+  });
+  side.addEventListener('pointermove', e => {
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) stopHold();
+    if (!drag) return;
+    const y = e.clientY, r = side.getBoundingClientRect();
+    if (y < r.top + 30) side.scrollTop -= 10; else if (y > r.bottom - 30) side.scrollTop += 10;
+    const others = rows().filter(x => x !== drag.row);
+    const after = others.find(x => { const b = x.getBoundingClientRect(); return y < b.top + b.height / 2; });
+    if (after) side.insertBefore(drag.row, after); else side.appendChild(drag.row);
+  });
+  side.addEventListener('touchmove', e => { if (drag || hold) { if (drag) e.preventDefault(); } }, { passive: false });
+  const end = () => {
+    stopHold();
+    if (!drag) return;
+    drag.row.classList.remove('dragging'); side.classList.remove('sorting');
+    drag = null; mapSwallow = Date.now() + 400;
+    ls.set(mapPaintKey(mapHallSel) + '_order', rows().map(x => x.dataset.k));
+  };
+  side.addEventListener('pointerup', end); side.addEventListener('pointercancel', end);
+  side.addEventListener('contextmenu', e => e.preventDefault());
+}
 window.addEventListener('resize', () => { if (view === 'map') mapFitHeight(); });
 // 拡大・縮小：中心の点（画面上 mx, my）を動かさずに倍率を変える。描き直さず、SVG の大きさだけ変える
 function mapZoomAt(z, mx, my, ux, uy) {
