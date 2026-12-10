@@ -266,36 +266,44 @@
   .optrow { display: flex; gap: 6px; margin-top: 6px; }
   .optrow .chip { flex: 1; }
   /* 地図 */
-  .mapseg { margin-bottom: 6px; padding: 2px; }
-  .mapseg button { min-height: 36px; padding: 4px; }
+  .mapbar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .mapbar .mbtn { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--panel2); font-size: 18px; font-weight: 700; }
+  .mapmode { flex: 1 1 auto; margin: 0; padding: 2px; min-width: 0; }
+  .mapmode button { min-height: 36px; padding: 2px 4px; font-size: 13px; white-space: nowrap; }
+  .mhall { flex: 0 1 auto; height: 40px; border-radius: 10px; background: var(--panel2); color: var(--text); border: 0; padding: 0 6px; font-size: 14px; min-width: 0; }
+  .mapwrap.full { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 6px) 6px calc(env(safe-area-inset-bottom) + 6px); }
+  .mapwrap.full .mapmain { flex: 1 1 auto; height: auto; min-height: 0; }
+  .mapwrap.full .mapdetail { flex: none; }
   .maprow { flex-wrap: wrap; margin-bottom: 6px; }
   .mapcnt { margin-left: 4px; background: var(--accent); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; }
   .mapcols { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 14px 0 4px; }
   .mapcol { width: 52px; height: 52px; border-radius: 50%; border: 3px solid rgba(0,0,0,.15); flex: none; }
   .mapvar { display: inline-flex; margin: 0; padding: 2px; }
   .mapvar button { padding: 4px 10px; min-height: 36px; }
-  .mapmain { display: flex; gap: 0; height: 60vh; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  .mapmain { display: flex; gap: 0; height: 55vh; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
   .mapbox { position: relative; flex: 1 1 auto; min-width: 0; overflow: auto; background: #fff; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; }
   .mapbox svg { display: block; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .mapzoom { position: sticky; top: 6px; left: 0; height: 0; z-index: 2; display: flex; justify-content: flex-end; gap: 6px; padding-right: 6px; }
   .mapzoom button { width: 40px; height: 40px; border-radius: 50%; background: rgba(30,35,48,.8); color: #fff; font-size: 20px; font-weight: 700; }
-  .mapside { flex: 0 0 34%; max-width: 170px; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); overscroll-behavior: contain; }
+  .mapside { flex: 0 0 31%; max-width: 160px; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); overscroll-behavior: contain; }
   .mapside-empty { padding: 10px 8px; font-size: 12px; color: var(--sub); }
-  .msrow { display: flex; border-bottom: 1px solid var(--line); cursor: pointer; min-height: 44px; }
+  .msrow { display: flex; border-bottom: 1px solid var(--line); cursor: pointer; min-height: 40px; }
+  .msbody { padding: 3px 5px !important; }
   .msrow.on { background: var(--panel2); outline: 2px solid var(--accent); outline-offset: -2px; }
   .msrow.dim { opacity: .55; }
   .msbar { flex: 0 0 7px; }
   .msbody { flex: 1; min-width: 0; padding: 4px 6px; }
-  .msl { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+  .msl { font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
   .msno { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; border-radius: 9px; color: #fff; font-size: 11px; padding: 0 3px; }
-  .msn { font-size: 12px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+  .msn { font-size: 11px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
   .mss { font-size: 11px; color: var(--sub); }
-  .mapdetail { height: 138px; overflow-y: auto; margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+  .mapdetail { height: 112px; font-size: 13px; overflow-y: auto; margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
   .mdhint { color: var(--sub); font-size: 13px; padding: 6px 0; }
-  .mdh { display: flex; align-items: center; gap: 8px; } .mdh .chip { margin-left: auto; }
+  .mdh { display: flex; align-items: center; gap: 8px; } .mdh .chip { margin-left: auto; min-height: 34px; padding: 3px 10px; }
   .mddot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
   .mdi { border-top: 1px solid var(--line); padding: 5px 0; cursor: pointer; }
-  .mds { font-size: 12px; color: var(--sub); }
+  .mds { font-size: 11px; color: var(--sub); }
   .mapbox .ma { fill: #dde8f5; } .mapbox .mw { fill: #fff; } .mapbox .mb { fill: #9aa3b0; }
   .mapbox .mc { fill: #fff; stroke: #3d4659; stroke-width: .08; }
   .mapbox .mp { opacity: .6; }
@@ -323,7 +331,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v54'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v55'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -3041,26 +3049,43 @@ function renderMap() {
     mapCenterOn = s ? [s.c.x + 1, s.c.y + 1] : [D.w / 2, D.h / 2];
   }
   if (mapSel && mapSel.hall !== hall) mapSel = null;
-  const seg = `<div class="seg mapseg"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図</button></div>`;
-  const halls = `<div class="row maprow">${MAP_HALLS.map(h => {
-    const n = (byHall[h] || []).filter(s => !s.later).length;
-    return `<button class="chip sm ${h === hall ? 'on' : ''}" onclick="mapSetHall('${h}')">${h}${mapMode === 'route' && n ? `<b class="mapcnt">${n}</b>` : ''}</button>`;
-  }).join('')}</div>`;
-  const tools = mapMode === 'paint'
-    ? `<div class="row maprow"><button class="chip sm" onclick="mapPaintMine()">自分の担当を塗る</button><button class="chip sm" onclick="mapPaintClear()">色を全部消す</button></div>`
-    : `<div class="row maprow">
-      <button class="chip sm ${mapPickStart ? 'on' : ''}" onclick="mapPickStart=!mapPickStart;render()">${mapPickStart ? '📍 タップで選ぶ…（やめる）' : '📍 スタート地点'}</button>
-      ${R && R.start != null ? `<button class="chip sm" onclick="mapClearStart()">スタートを消す</button>` : ''}
-      ${R && R.variants ? `<span class="seg mapvar"><button class="${v === 0 ? 'on' : ''}" onclick="mapSetVariant(0)">最短</button><button class="${v === 1 ? 'on' : ''}" onclick="mapSetVariant(1)">優先度を先に</button></span>` : ''}</div>`;
+  const nOf = h => (byHall[h] || []).filter(s => !s.later).length;
+  const bar = `<div class="mapbar">
+    <button class="mbtn" onclick="mapSetFull(${!mapFull})" aria-label="${mapFull ? '全画面をやめる' : '全画面'}">${mapFull ? '✕' : '⛶'}</button>
+    <span class="seg mapmode"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図</button></span>
+    <select class="mhall" onchange="mapSetHall(this.value)">${MAP_HALLS.map(h => `<option value="${h}" ${h === hall ? 'selected' : ''}>${h}${mapMode === 'route' && nOf(h) ? `（${nOf(h)}）` : ''}</option>`).join('')}</select>
+    <button class="mbtn" onclick="mapMenu()" aria-label="そのほかの操作">⋯</button></div>`;
   const zoom = `<div class="mapzoom"><button onclick="mapSetZoom(-1)" aria-label="縮小">－</button><button onclick="mapSetZoom(1)" aria-label="拡大">＋</button></div>`;
   const svg = `<div class="mapbox" id="mapbox">${zoom}<svg id="mapsvg" width="${W}" height="${H}" viewBox="0 0 ${D.w} ${D.h}">
     ${mapBaseSvg(D)}<g id="mpPaint">${mapPaintSvg(D)}</g>${mapMode === 'route' ? mapRouteSvg(D, R, v) : ''}<g id="mpSel">${mapSelSvg()}</g></svg></div>`;
   const side = `<div class="mapside" id="mapside">${mapSideList(D, R, v)}</div>`;
   const detail = `<div class="mapdetail" id="mapdetail">${mapDetailHtml()}</div>`;
-  let below = '';
-  if (mapMode === 'route') below = mapRouteFoot(hall, R, v, missing);
-  else below = `<div class="note">マスをタップ＝下に詳細。<b>長押し＝色をぬる</b>（a/b の半分ずつ・マス全体）。2本指で拡大・縮小。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。<br>右の一覧は、この日の買い物リストにあるこのホールのサークルと、色をぬったスペース。</div>`;
-  return `<div class="mapwrap">${seg}${halls}${tools}<div class="mapmain" id="mapmain">${svg}${side}</div>${detail}${below}</div>`;
+  mapLast = { hall, R, v, missing };
+  return `<div class="mapwrap ${mapFull ? 'full' : ''}">${bar}<div class="mapmain" id="mapmain">${svg}${side}</div>${detail}</div>`;
+}
+// 全画面（ふだんはこちら）：アプリの上の欄を隠して、地図・一覧・詳細だけにする
+let mapFull = ls.get('cm_mapFull', true), mapLast = null;
+function mapSetFull(f) { mapFull = f; ls.set('cm_mapFull', f); mapKeepScroll(); render(); }
+// ⋯：スタート地点・回り方・並び順に取り込む／自分の担当を塗る・全部消す・説明
+function mapMenu() {
+  const L = mapLast; if (!L) return;
+  const { hall, R, v, missing } = L;
+  const miss = missing.length ? `<div class="note">地図に出せなかった担当（配置が読めない）：${missing.map(it => esc(it.place || '配置なし') + ' ' + esc(it.circle)).join('、')}</div>` : '';
+  let body;
+  if (mapMode === 'route') {
+    const V = R && R.variants && R.variants[v];
+    body = `${V ? `<div class="item">${esc(hall)}：${V.order.length}か所・歩く距離 約${Math.round(V.total * MAP_M_PER_UNIT / 10) * 10}m（目安）</div>
+      <div class="seg" style="margin-top:8px"><button class="${v === 0 ? 'on' : ''}" onclick="closeSheet();mapSetVariant(0)">最短</button><button class="${v === 1 ? 'on' : ''}" onclick="closeSheet();mapSetVariant(1)">優先度を先に</button></div>` : `<div class="item">${esc(hall)} に未完了の自分の担当はありません</div>`}
+      <div class="grid"><button class="btn" onclick="closeSheet();mapPickStart=true;render()">📍 スタート地点を選ぶ</button>
+      <button class="btn" ${R && R.start != null ? '' : 'disabled'} onclick="closeSheet();mapClearStart()">スタートを消す</button>
+      ${V ? '<button class="btn pri" style="grid-column:1/-1" onclick="closeSheet();mapApplyOrder()">この順番を「自分」の並び順にする</button>' : ''}</div>${miss}
+      <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
+  } else {
+    body = `<div class="grid"><button class="btn" onclick="closeSheet();mapPaintMine()">自分の担当を塗る</button><button class="btn" onclick="closeSheet();mapPaintClear()">色を全部消す</button></div>
+      <div class="note">右の一覧は、この日の買い物リストにあるこのホールのサークルと、色をぬったスペース。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。</div>`;
+  }
+  showSheet(`<h3>地図：${mapMode === 'route' ? '回る順番' : '白地図'}</h3>${body}
+    <div class="note">マスをタップ＝下に詳細、長押し＝色をぬる。2本指で拡大・縮小。a/b は番号が増える向きに a→b（お誕生日席は左右）。</div>`);
 }
 
 // 右の一覧の行。回る順番＝ルートの順。白地図＝買い物リストにあるこのホールのサークル＋色をぬったスペース
@@ -3137,15 +3162,6 @@ function mapSelSvg() {
   const [x, y, w, h] = mapHalf(c, mapSel.ab);
   return `<rect class="msel" x="${x - 0.1}" y="${y - 0.1}" width="${w + 0.2}" height="${h + 0.2}"/>`;
 }
-function mapRouteFoot(hall, R, v, missing) {
-  const miss = missing.length ? `<div class="note">地図に出せなかった担当（配置が読めない）：${missing.map(it => esc(it.place || '配置なし') + ' ' + esc(it.circle)).join('、')}</div>` : '';
-  if (!R || !R.variants) return miss;
-  const V = R.variants[v];
-  return `<div class="grouphead">${esc(hall)}：${V.order.length}か所・歩く距離 約${Math.round(V.total * MAP_M_PER_UNIT / 10) * 10}m（目安）</div>
-    <div class="grid" style="margin-top:0"><button class="btn pri" style="grid-column:1/-1" onclick="mapApplyOrder()">この順番を「自分」の並び順にする</button></div>${miss}
-    <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。長押しで色をぬれます。2本指で拡大・縮小。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
-}
-
 /* ----- 操作 ----- */
 const MAP_ZMIN = 2, MAP_ZMAX = 28;
 let mapSel = null, mapPinch = null, mapBusy = false, mapRenderPending = false, mapSwallow = 0, mapLong = null, mapPaintTarget = null;
@@ -3154,9 +3170,10 @@ function mapKeepScroll() { const b = document.getElementById('mapbox'); if (b) m
 function mapFitHeight() {
   const m = document.getElementById('mapmain');
   if (!m) return;
+  if (mapFull) { m.style.height = ''; return; }
   // ページを一番上にしたときに、地図・一覧・下の詳細がちょうど画面に収まる高さ（狭い画面では少しスクロール）
   const top = m.getBoundingClientRect().top + scrollY;
-  m.style.height = Math.max(300, innerHeight - top - 138 - 14) + 'px';
+  m.style.height = Math.max(300, (window.visualViewport ? visualViewport.height : innerHeight) - top - 112 - 14) + 'px';
 }
 function mapAfterRender() {
   const b = document.getElementById('mapbox');
