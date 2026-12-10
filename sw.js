@@ -1,10 +1,10 @@
 // 画面ファイルとお品書き画像をスマホに保存して、圏外でも開けるようにする
 // 中身を更新するたびに番号を上げる（スマホに古い画面を残さないため）。表示用の版（v1.3）とは別
-const CACHE = 'comike-proto-v52';
+const CACHE = 'comike-proto-v53';
 const IMG_CACHE = 'comike-oshi-v1';
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png'])));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './map-data.js'])));
   self.skipWaiting();
 });
 

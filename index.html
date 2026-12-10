@@ -265,6 +265,30 @@
   @media (max-width: 400px) { .top .team { display: none; } .reload { padding: 5px 8px; } }
   .optrow { display: flex; gap: 6px; margin-top: 6px; }
   .optrow .chip { flex: 1; }
+  /* 地図 */
+  .mapseg { margin-bottom: 6px; }
+  .maprow { flex-wrap: wrap; margin-bottom: 6px; }
+  .mapcnt { margin-left: 4px; background: var(--accent); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; }
+  .mapcol { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; flex: none; }
+  .mapcol.on { border-color: var(--text); }
+  .mapvar { display: inline-flex; margin: 0; padding: 2px; }
+  .mapvar button { padding: 4px 10px; min-height: 36px; }
+  .mapinfo { min-height: 22px; font-size: 13px; color: var(--sub); margin: 2px 2px 6px; }
+  .mapbox { position: relative; overflow: auto; height: 62vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+  .mapbox svg { display: block; }
+  .mapzoom { position: sticky; top: 6px; left: 0; height: 0; z-index: 2; display: flex; justify-content: flex-end; gap: 6px; padding-right: 6px; }
+  .mapzoom button { width: 44px; height: 44px; border-radius: 50%; background: rgba(30,35,48,.85); color: #fff; font-size: 22px; font-weight: 700; }
+  .mapbox .ma { fill: #dde8f5; } .mapbox .mw { fill: #fff; } .mapbox .mb { fill: #9aa3b0; }
+  .mapbox .mc { fill: #fff; stroke: #3d4659; stroke-width: .08; }
+  .mapbox .mp { opacity: .6; }
+  .mapbox .mn { font-size: .8px; text-anchor: middle; fill: #2a3142; font-family: system-ui, sans-serif; }
+  .mapbox .ml { font-size: 2.2px; font-weight: 700; text-anchor: middle; fill: #13906a; font-family: system-ui, sans-serif; }
+  .mapbox .ml.wl { font-size: 1.6px; }
+  .mapbox .mr { fill: none; stroke: #e5484d; stroke-width: .45; stroke-linejoin: round; stroke-linecap: round; opacity: .85; }
+  .mapbox .mpin text, .mapbox .mstart text { font-size: 1.3px; font-weight: 800; text-anchor: middle; fill: #fff; font-family: system-ui, sans-serif; }
+  .mapbox .mstart circle { fill: #111; }
+  .maplist { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
+  .mapno { flex: none; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 </style>
 </head>
 <body>
@@ -281,7 +305,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v52'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v53'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -640,6 +664,7 @@ function render(keepQ) {
   const qb = document.getElementById('qbox');
   if (qb && (qa || keepQ)) { qb.focus(); const n = qb.value.length; try { qb.setSelectionRange(n, n); } catch (e) {} }
   if (sortMode) bindDrag();
+  if (view === 'map') mapAfterRender();
 }
 
 function viewBody() {
@@ -656,6 +681,7 @@ function viewBody() {
   else if (view === 'desk') body = S.isAdmin ? renderDesk() : '<div class="empty">幹部のみ</div>';
   else if (view === 'log') body = renderLog();
   else if (view === 'people') body = renderPeople();
+  else if (view === 'map') body = renderMap();
   else body = renderItems();
   return body;
 }
@@ -2164,9 +2190,9 @@ function phaseTabs(ph) {
   const req = ['req', pendingWishes().length && S.isAdmin ? `依頼物 🔔${pendingWishes().length}` : '依頼物'];
   const team = myTeam() ? [['team', `チーム${myTeam()}`]] : [];
   return {
-    pre: [['weather', '天気'], req, ['oshi', '画像'], ['all', '全体'], ['mine', '自分（並び順）'], ['guide', '案内']],
+    pre: [['weather', '天気'], req, ['oshi', '画像'], ['all', '全体'], ['mine', '自分（並び順）'], ['map', '地図'], ['guide', '案内']],
     morning: [['rollcall', '点呼'], ['money', '所持金'], ...(S.isAdmin ? [['desk', '受付(幹)']] : []), ['mine', '自分'], ['people', 'イマココ'], ['guide', '案内']],
-    during: [['mine', '自分'], ...team, ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], req, ['log', 'ログ']],
+    during: [['mine', '自分'], ['map', '地図'], ...team, ['all', '全体'], ['oshi', '画像'], ['people', 'イマココ'], req, ['log', 'ログ']],
     after: [['check', '購入品チェック'], ['handover', '受け渡し'], ['settle', '精算'], ['mine', '自分'], ['log', 'ログ'], ['guide', '案内']],
   }[ph];
 }
@@ -2680,6 +2706,485 @@ document.addEventListener('visibilitychange', wake);
 window.addEventListener('pageshow', wake);
 window.addEventListener('focus', wake);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+
+/* ===== 地図（回る順番・白地図） ===== */
+// 地図データは map-data.js（Webカタログの白地図からマスの位置だけを読み取ったもの。画像は入れていない）。初めて地図を開いたときに読む
+// 1目盛り＝元の地図の10px（1マス＝2×2目盛り）。歩く距離は 1目盛り≒0.9m の目安
+const MAP_HALLS = ['東123', '東7', '西12', '南12'];
+const MAP_M_PER_UNIT = 0.9;
+const MAP_PRIO_W = { S: 3, A: 2, B: 1 };
+const MAP_PRIO_COLOR = { S: '#e5484d', A: '#f08c00', B: '#3a6ff0', '': '#7a8396' };
+const MAP_PAINT_COLORS = ['#ff4d6d', '#ff9f1c', '#ffd43b', '#51cf66', '#22b8cf', '#5c7cfa', '#cc5de8', '#868e96'];
+let mapMode = ls.get('cm_mapMode', 'route');          // route＝回る順番／paint＝白地図
+let mapHallSel = ls.get('cm_mapHall', null);
+let mapZoom = ls.get('cm_mapZoom', 7);                 // 1目盛りの画面上の大きさ（px）
+let mapPaintColor = ls.get('cm_paintColor', MAP_PAINT_COLORS[0]);
+let mapPaintWhole = ls.get('cm_paintWhole', false);
+let mapVariant = ls.get('cm_mapVariant', 1);           // 0＝最短／1＝優先度を先に
+let mapPickStart = false, mapScroll = {}, mapCenterOn = null, mapInfo = '', mapLoadErr = false, mapLoading = null;
+const MAPD = {};
+const mapRouteCache = {};
+
+function loadMapData() {
+  if (window.C109_MAP) return Promise.resolve();
+  if (!mapLoading) mapLoading = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = './map-data.js?v=' + BUILD;
+    s.onload = res;
+    s.onerror = () => { mapLoading = null; rej(new Error('load')); };
+    document.head.appendChild(s);
+  });
+  return mapLoading;
+}
+function mapData(hall) {
+  if (MAPD[hall]) return MAPD[hall];
+  const raw = window.C109_MAP && window.C109_MAP[hall];
+  if (!raw) return null;
+  const w = raw.w, h = raw.h, grid = new Uint8Array(w * h);
+  let p = 0;
+  raw.grid.split('.').forEach(t => { if (!t) return; const n = Number(t.slice(1)); grid.fill(Number(t[0]), p, p + n); p += n; });
+  const cells = {}, at = new Map(), blocks = {};
+  Object.keys(raw.blocks).forEach(b => {
+    blocks[b] = raw.blocks[b].split(' ').map(tok => {
+      const [n, x, y, sa] = tok.split(',');
+      const c = { b, n: Number(n), x: Number(x), y: Number(y), sp: sa[0], ac: sa[1] };
+      cells[b + c.n] = c;
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) at.set((c.y + dy) * w + c.x + dx, c);
+      return c;
+    });
+  });
+  return (MAPD[hall] = { hall, w, h, grid, cells, at, blocks });
+}
+
+// 配置（例：東ヌ14b・東Ａ01a・西あ35a・南a12b）→ ホール・ブロック・番号・a/b
+// 東のカタカナ＝東123、東のアルファベット＝東7、ひらがな＝西、南のアルファベット（小文字）＝南
+const toKata = s => s.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+const toHira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+function mapPlace(place, hallHint) {
+  const t = String(place || '').normalize('NFKC').replace(/未入力/g, '').replace(/[\s\-－_"',、，・]/g, '');
+  const m = t.match(/^(東|西|南)?\d*([A-Za-zぁ-ゖァ-ヶ])-?(\d{1,3})([abAB]{0,2})(?![0-9])/);
+  if (!m) return null;
+  const pre = m[1] || (String(hallHint || '').match(/[東西南]/) || [])[0] || '';
+  let b = m[2], hall;
+  if (/[A-Za-z]/.test(b)) {
+    if (pre === '南' || (!pre && b === b.toLowerCase())) { hall = '南12'; b = b.toLowerCase(); }
+    else { hall = '東7'; b = b.toUpperCase(); }
+  } else if (pre === '西' || (!pre && /[ぁ-ゖ]/.test(b))) { hall = '西12'; b = toHira(b); }
+  else { hall = '東123'; b = toKata(b); }
+  const ab = m[4].toLowerCase();
+  return { hall, b, n: Number(m[3]), ab: ab === 'a' || ab === 'b' ? ab : '' };
+}
+const mapLabel = (hall, b, n, ab) => `${hall.charAt(0)}${b}${String(n).padStart(2, '0')}${ab || ''}`;
+
+// マスの a/b の半分（目盛りの矩形 [x, y, 幅, 高さ]）
+function mapHalf(c, ab) {
+  if (!ab) return [c.x, c.y, 2, 2];
+  const first = ab === 'a';
+  if (c.sp === 'v' || c.sp === 'V') return [c.x, c.y + ((c.sp === 'v') === first ? 0 : 1), 2, 1];
+  return [c.x + ((c.sp === 'h') === first ? 0 : 1), c.y, 1, 2];
+}
+// マスの前の通路（ルートの立ち寄り点）
+function mapAccess(D, c, ab) {
+  const [hx, hy, hw, hh] = mapHalf(c, ab);
+  const cand = {
+    L: [[c.x - 1, hy], [c.x - 1, hy + hh - 1], [c.x - 1, c.y], [c.x - 1, c.y + 1]],
+    R: [[c.x + 2, hy], [c.x + 2, hy + hh - 1], [c.x + 2, c.y], [c.x + 2, c.y + 1]],
+    U: [[hx, c.y - 1], [hx + hw - 1, c.y - 1], [c.x, c.y - 1], [c.x + 1, c.y - 1]],
+    D: [[hx, c.y + 2], [hx + hw - 1, c.y + 2], [c.x, c.y + 2], [c.x + 1, c.y + 2]],
+  };
+  for (const d of [c.ac, 'L', 'R', 'U', 'D']) {
+    for (const [x, y] of cand[d]) if (x >= 0 && y >= 0 && x < D.w && y < D.h && D.grid[y * D.w + x] < 2) return y * D.w + x;
+  }
+  return null;
+}
+// いちばん近い通れる目盛り（スタート地点をタップで選ぶとき）
+function mapNearestWalk(D, x, y) {
+  for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    const xx = x + dx, yy = y + dy;
+    if (xx >= 0 && yy >= 0 && xx < D.w && yy < D.h && D.grid[yy * D.w + xx] < 2) return yy * D.w + xx;
+  }
+  return null;
+}
+
+// 通路の上の最短距離（8方向。白い所は1.3倍。角のすり抜けはしない）
+function mapDijkstra(D, src) {
+  const { w, h, grid } = D, N = w * h;
+  const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1);
+  const hk = [], hv = [];
+  const push = (k, v) => { let i = hk.length; hk.push(k); hv.push(v); while (i > 0) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
+  const pop = () => {
+    const v = hv[0], lk = hk.pop(), lv = hv.pop();
+    if (hk.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= hk.length) break; if (c + 1 < hk.length && hk[c + 1] < hk[c]) c++; if (hk[c] >= lk) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; } hk[i] = lk; hv[i] = lv; }
+    return v;
+  };
+  dist[src] = 0; push(0, src);
+  const free = (x, y) => x >= 0 && y >= 0 && x < w && y < h && grid[y * w + x] < 2;
+  while (hk.length) {
+    const d0 = hk[0], u = pop();
+    if (d0 > dist[u]) continue;
+    const ux = u % w, uy = (u - ux) / w;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const x = ux + dx, y = uy + dy;
+      if (!free(x, y)) continue;
+      if (dx && dy && (!free(ux + dx, uy) || !free(ux, uy + dy))) continue;
+      const v = y * w + x;
+      const nd = d0 + (dx && dy ? 1.4142 : 1) * (grid[v] === 1 ? 1.3 : 1);
+      if (nd < dist[v]) { dist[v] = nd; prev[v] = u; push(nd, v); }
+    }
+  }
+  return { dist, prev };
+}
+function mapTrace(D, prev, to) {
+  const pts = [];
+  for (let v = to; v >= 0; v = prev[v]) pts.push(v);
+  // 向きが変わる点だけ残す
+  const out = [];
+  pts.forEach((v, i) => {
+    if (i === 0 || i === pts.length - 1) { out.push(v); return; }
+    const a = pts[i - 1], c = pts[i + 1];
+    if (v - a !== c - v) out.push(v);
+  });
+  return out.map(v => [v % D.w + 0.5, Math.floor(v / D.w) + 0.5]);
+}
+
+// 自分の担当（未完了）を地図の立ち寄り先にまとめる。同じ配置（a/b まで同じ）は1か所
+function mapMyStops() {
+  const items = mySorted(S.items.filter(it => owner(it) === S.me && !isClosed(it)));
+  const byHall = {}, missing = [];
+  items.forEach(it => {
+    const p = mapPlace(it.place, it.hall);
+    const D = p && mapData(p.hall);
+    const c = D && D.cells[p.b + p.n];
+    if (!c) { missing.push(it); return; }
+    const list = byHall[p.hall] = byHall[p.hall] || [];
+    const key = p.b + p.n + p.ab;
+    let st = list.find(s => s.key === key);
+    if (!st) { st = { key, hall: p.hall, c, ab: p.ab, label: mapLabel(p.hall, p.b, p.n, p.ab), items: [], prio: '', shutter: false, later: true }; list.push(st); }
+    st.items.push(it);
+    const pr = prioOf(it);
+    if ((MAP_PRIO_W[pr] || 0) > (MAP_PRIO_W[st.prio] || 0)) st.prio = pr;
+    if (it.type === 'シャッター') st.shutter = true;
+    if (it.status !== '後回し') st.later = false;
+  });
+  return { byHall, missing };
+}
+const mapWeight = st => (MAP_PRIO_W[st.prio] || 0) + (st.shutter ? 1 : 0);
+
+// 回る順番。最短＝全部まとめて歩く距離が短い順。優先度を先に＝S→A→B→なしの順に回り、同じ優先度の中は近い順
+// （シャッターは同じ優先度の中で先に）。どちらも 最近傍法 → 2-opt と1か所の入れ替えで縮める
+function mapSolve(D, stops, startIdx) {
+  const hasStart = startIdx != null;
+  const pts = (hasStart ? [startIdx] : []).concat(stops.map(s => s.acc));
+  const off = hasStart ? 1 : 0;
+  const runs = pts.map(p => mapDijkstra(D, p));
+  const dm = pts.map((_, i) => pts.map(q => runs[i].dist[q]));
+  const len = t => { let d = 0; for (let i = 1; i < t.length; i++) d += dm[t[i - 1]][t[i]]; return d; };
+  // from（決まった出発点。なければ null）から nodes を全部回る、行き止まりの道順
+  const solvePath = (nodes, from) => {
+    if (!nodes.length) return [];
+    let firsts = from != null ? [null] : nodes.slice();
+    if (firsts.length > 10) firsts = firsts.filter((_, i) => i % Math.ceil(firsts.length / 10) === 0);
+    let best = null;
+    firsts.forEach(f => {
+      const t = from != null ? [from] : [f];
+      const rest = new Set(nodes.filter(n => n !== f));
+      while (rest.size) {
+        const cur = t[t.length - 1]; let bj = null, bd = Infinity;
+        rest.forEach(j => { if (dm[cur][j] < bd) { bd = dm[cur][j]; bj = j; } });
+        t.push(bj); rest.delete(bj);
+      }
+      const fix = from != null ? 1 : 0, N = t.length;
+      let cur = len(t), improved = true, guard = 0;
+      while (improved && guard++ < 60) {
+        improved = false;
+        for (let i = fix; i < N - 1; i++) for (let j = i + 1; j < N; j++) {
+          const c = t.slice(0, i).concat(t.slice(i, j + 1).reverse(), t.slice(j + 1)), cc = len(c);
+          if (cc < cur - 1e-9) { t.splice(0, N, ...c); cur = cc; improved = true; }
+        }
+        for (let i = fix; i < N; i++) for (let j = fix; j < N; j++) {
+          if (i === j) continue;
+          const c = t.slice(); const [x] = c.splice(i, 1); c.splice(j, 0, x);
+          const cc = len(c);
+          if (cc < cur - 1e-9) { t.splice(0, N, ...c); cur = cc; improved = true; }
+        }
+      }
+      if (!best || cur < best.cost) best = { cost: cur, t: t.slice(fix) };
+    });
+    return best.t;
+  };
+  const all = stops.map((_, i) => i + off);
+  const from0 = hasStart ? 0 : null;
+  const orders = [solvePath(all, from0)];
+  // 優先度を先に：重みの大きい組から順に。前の組の最後から次の組へ
+  const tiers = [...new Set(stops.map(mapWeight))].sort((a, b) => b - a);
+  if (tiers.length > 1) {
+    const t = [];
+    tiers.forEach(wv => { t.push(...solvePath(all.filter(i => mapWeight(stops[i - off]) === wv), t.length ? t[t.length - 1] : from0)); });
+    orders.push(t);
+  } else orders.push(orders[0]);
+  return orders.map(o => {
+    const t = (hasStart ? [0] : []).concat(o);
+    const legs = [0], path = [];
+    let total = 0;
+    for (let i = 1; i < t.length; i++) {
+      const d = dm[t[i - 1]][t[i]]; total += d; legs.push(d);
+      const seg = mapTrace(D, runs[t[i - 1]].prev, pts[t[i]]).reverse();
+      path.push(...(path.length ? seg.slice(1) : seg));
+    }
+    return { order: o.map(i => i - off), legs: legs.slice(off), total, path };
+  });
+}
+function mapRoute(hall, stops) {
+  const D = mapData(hall);
+  const start = ls.get('cm_mapStart_' + hall, null);
+  const go = stops.filter(s => !s.later), later = stops.filter(s => s.later);
+  go.forEach(s => { s.acc = mapAccess(D, s.c, s.ab); });
+  const ok = go.filter(s => s.acc != null);
+  const sig = hall + '|' + start + '|' + ok.map(s => s.key + ':' + s.prio + (s.shutter ? '!' : '')).join(',');
+  if (mapRouteCache[sig]) return mapRouteCache[sig];
+  let r;
+  if (!ok.length) r = { stops: ok, later, variants: null, start };
+  else {
+    // 届かないマスがあったら外す（念のため）
+    const startIdx = start != null && D.grid[start] < 2 ? start : null;
+    // 通路でつながっていないマスは外す（念のため）
+    const reach = mapDijkstra(D, startIdx != null ? startIdx : ok[0].acc).dist;
+    const ok2 = ok.filter(s => reach[s.acc] < Infinity);
+    r = { stops: ok2, later, start: startIdx, variants: ok2.length ? mapSolve(D, ok2, startIdx) : null };
+  }
+  Object.keys(mapRouteCache).forEach(k => { if (k.split('|')[0] === hall) delete mapRouteCache[k]; });
+  return (mapRouteCache[sig] = r);
+}
+
+/* ----- 描く ----- */
+function mapBaseSvg(D) {
+  if (D.base) return D.base;
+  const { w, h, grid } = D, parts = [];
+  for (let y = 0; y < h; y++) {
+    let x = 0;
+    while (x < w) {
+      const v = grid[y * w + x];
+      let e = x; while (e < w && grid[y * w + e] === v) e++;
+      if (v) parts.push(`<rect class="${v === 1 ? 'mw' : 'mb'}" x="${x}" y="${y}" width="${e - x}" height="1"/>`);
+      x = e;
+    }
+  }
+  const cells = [], labels = [];
+  Object.keys(D.blocks).forEach(b => {
+    const list = D.blocks[b];
+    list.forEach(c => {
+      cells.push(`<rect class="mc" x="${c.x + 0.04}" y="${c.y + 0.04}" width="1.92" height="1.92"/>`
+        + `<text class="mn" x="${c.x + 1}" y="${c.y + 1.35}">${String(c.n).padStart(2, '0')}</text>`);
+    });
+    // ブロック名：島はいちばん上と下のマスの外側に。壁は番号の若いマスのそば
+    const xs = list.map(c => c.x), ys = list.map(c => c.y);
+    const island = Math.max(...xs) - Math.min(...xs) <= 2 && list.length > 4;
+    if (island) {
+      const cx = Math.min(...xs) + 2;
+      labels.push(`<text class="ml" x="${cx}" y="${Math.min(...ys) - 0.5}">${esc(b)}</text>`, `<text class="ml" x="${cx}" y="${Math.max(...ys) + 3.6}">${esc(b)}</text>`);
+    } else {
+      [list[0], list[Math.floor(list.length / 2)], list[list.length - 1]].forEach(c => labels.push(`<text class="ml wl" x="${c.x + 1}" y="${c.y - 0.3}">${esc(b)}</text>`));
+    }
+  });
+  return (D.base = `<rect class="ma" x="0" y="0" width="${w}" height="${h}"/>${parts.join('')}${cells.join('')}${labels.join('')}`);
+}
+function mapPaintKey(hall) { return `cm_paint_${String(S.day || '').charAt(0)}_${hall}`; }
+function mapPaintSvg(D) {
+  const paint = ls.get(mapPaintKey(D.hall), {});
+  return Object.keys(paint).map(k => {
+    const m = k.match(/^(.+?)(\d+)([ab]?)$/);
+    const c = m && D.cells[m[1] + m[2]];
+    if (!c) return '';
+    const [x, y, w, h] = mapHalf(c, m[3]);
+    return `<rect class="mp" x="${x + 0.06}" y="${y + 0.06}" width="${w - 0.12}" height="${h - 0.12}" fill="${esc(paint[k])}"/>`;
+  }).join('');
+}
+function mapRouteSvg(D, R, v) {
+  if (!R || !R.variants) return R && R.start != null ? mapStartSvg(D, R.start) : '';
+  const V = R.variants[v] || R.variants[0];
+  const hl = R.stops.map(s => {
+    const [x, y, w, h] = mapHalf(s.c, s.ab);
+    return `<rect x="${x + 0.06}" y="${y + 0.06}" width="${w - 0.12}" height="${h - 0.12}" fill="${MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR['']}" opacity=".55"/>`;
+  }).join('');
+  const line = V.path.length > 1 ? `<polyline class="mr" points="${V.path.map(p => p.join(',')).join(' ')}"/>` : '';
+  const pins = V.order.map((si, k) => {
+    const s = R.stops[si], [x, y, w, h] = mapHalf(s.c, s.ab);
+    const cx = x + w / 2, cy = y + h / 2;
+    return `<g class="mpin" data-stop="${si}"><circle cx="${cx}" cy="${cy}" r="1.25" fill="${MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR['']}"${s.shutter ? ' stroke="#f5c518" stroke-width=".35"' : ''}/><text x="${cx}" y="${cy + 0.45}">${k + 1}</text></g>`;
+  }).join('');
+  return hl + line + (R.start != null ? mapStartSvg(D, R.start) : '') + pins;
+}
+function mapStartSvg(D, idx) {
+  const x = idx % D.w + 0.5, y = Math.floor(idx / D.w) + 0.5;
+  return `<g class="mstart"><circle cx="${x}" cy="${y}" r="1.4"/><text x="${x}" y="${y + 0.5}">S</text></g>`;
+}
+
+function renderMap() {
+  if (!window.C109_MAP) {
+    if (!mapLoadErr) loadMapData().then(() => { if (view === 'map') render(); }).catch(() => { mapLoadErr = true; if (view === 'map') render(); });
+    return mapLoadErr
+      ? `<div class="empty">地図のデータを読み込めませんでした<br><button class="chip" style="margin-top:10px" onclick="mapLoadErr=false;render()">もう一度</button></div>`
+      : '<div class="empty">地図を読み込み中…</div>';
+  }
+  const { byHall, missing } = mapMyStops();
+  if (!mapHallSel || !MAP_HALLS.includes(mapHallSel)) mapHallSel = MAP_HALLS.slice().sort((a, b) => ((byHall[b] || []).length - (byHall[a] || []).length))[0];
+  const hall = mapHallSel, D = mapData(hall);
+  const R = mapMode === 'route' ? mapRoute(hall, byHall[hall] || []) : null;
+  const v = R && R.variants ? Math.min(mapVariant, R.variants.length - 1) : 0;
+  const W = D.w * mapZoom, H = D.h * mapZoom;
+  // 開いたときは、回る順番なら1か所目、白地図なら真ん中あたりを見せる
+  if (!mapScroll.z && !mapCenterOn) {
+    const V = R && R.variants && R.variants[v];
+    const s = V && R.stops[V.order[0]];
+    mapCenterOn = s ? [s.c.x + 1, s.c.y + 1] : [D.w / 2, D.h / 2];
+  }
+  const seg = `<div class="seg mapseg"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図（色ぬり）</button></div>`;
+  const halls = `<div class="row maprow">${MAP_HALLS.map(h => {
+    const n = (byHall[h] || []).filter(s => !s.later).length;
+    return `<button class="chip sm ${h === hall ? 'on' : ''}" onclick="mapSetHall('${h}')">${h}${mapMode === 'route' && n ? `<b class="mapcnt">${n}</b>` : ''}</button>`;
+  }).join('')}</div>`;
+  let tools = '';
+  if (mapMode === 'paint') {
+    tools = `<div class="row maprow">${MAP_PAINT_COLORS.map(c => `<button class="mapcol ${c === mapPaintColor ? 'on' : ''}" style="background:${c}" onclick="mapSetColor('${c}')" aria-label="色"></button>`).join('')}
+      <button class="chip sm ${mapPaintColor === 'erase' ? 'on' : ''}" onclick="mapSetColor('erase')">消しゴム</button></div>
+      <div class="row maprow"><button class="chip sm ${mapPaintWhole ? '' : 'on'}" onclick="mapSetWhole(false)">a/b の半分ずつ</button><button class="chip sm ${mapPaintWhole ? 'on' : ''}" onclick="mapSetWhole(true)">マス全体</button>
+      <button class="chip sm" onclick="mapPaintMine()">自分の担当を塗る</button><button class="chip sm" onclick="mapPaintClear()">全部消す</button></div>`;
+  } else {
+    tools = `<div class="row maprow">
+      <button class="chip sm ${mapPickStart ? 'on' : ''}" onclick="mapPickStart=!mapPickStart;mapInfo=mapPickStart?'地図の上で、スタートする場所をタップしてください':'';render()">${mapPickStart ? '📍 タップで選ぶ…（やめる）' : '📍 スタート地点を選ぶ'}</button>
+      ${R && R.start != null ? `<button class="chip sm" onclick="mapClearStart()">スタートを消す</button>` : ''}
+      ${R && R.variants ? `<span class="seg mapvar"><button class="${v === 0 ? 'on' : ''}" onclick="mapSetVariant(0)">最短</button><button class="${v === 1 ? 'on' : ''}" onclick="mapSetVariant(1)">優先度を先に</button></span>` : ''}</div>`;
+  }
+  const zoom = `<div class="mapzoom"><button onclick="mapSetZoom(-1)" aria-label="縮小">－</button><button onclick="mapSetZoom(1)" aria-label="拡大">＋</button></div>`;
+  const svg = `<div class="mapbox" id="mapbox">${zoom}<svg id="mapsvg" width="${W}" height="${H}" viewBox="0 0 ${D.w} ${D.h}" onclick="mapTap(event)">
+    ${mapBaseSvg(D)}<g id="mpPaint">${mapMode === 'paint' ? mapPaintSvg(D) : ''}</g>${mapMode === 'route' ? mapRouteSvg(D, R, v) : ''}</svg></div>`;
+  const info = `<div class="mapinfo" id="mapinfo">${mapInfo ? esc(mapInfo) : ''}</div>`;
+  let below = '';
+  if (mapMode === 'route') below = mapRouteList(hall, R, v, missing);
+  else below = `<div class="note" style="margin-top:8px">マスをタップすると、選んだ色で塗ります（同じ色をもう一度タップで消す）。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。<br>a/b は、番号が増える向きに a → b。お誕生日席（島の端）は左右に分かれます。</div>`;
+  return `<div class="mapwrap">${seg}${halls}${tools}${info}${svg}${below}</div>`;
+}
+function mapRouteList(hall, R, v, missing) {
+  const miss = missing.length ? `<div class="note">地図に出せなかった担当（配置が読めない）：${missing.map(it => esc(it.place || '配置なし') + ' ' + esc(it.circle)).join('、')}</div>` : '';
+  if (!R || !R.variants) {
+    return `<div class="empty">${esc(hall)} に、未完了の自分の担当はありません${R && R.later.length ? `<br><small>後回し：${R.later.map(s => esc(s.label)).join('、')}</small>` : ''}</div>${miss}`;
+  }
+  const V = R.variants[v];
+  const rows = V.order.map((si, k) => {
+    const s = R.stops[si], it = s.items[0];
+    return `<div class="maplist" onclick="mapFocus(${si})"><span class="mapno" style="background:${MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR['']}">${k + 1}</span>
+      <div style="flex:1;min-width:0"><b>${esc(s.label)}</b> ${esc(it.circle)}${s.items.length > 1 ? `<span class="team">（ほか${s.items.length - 1}件）</span>` : ''}
+      <div class="team">${s.shutter ? '🚪シャッター ' : ''}${s.prio ? '優先度' + esc(s.prio) + ' ' : ''}${k ? '前から約' + Math.round(V.legs[k] * MAP_M_PER_UNIT) + 'm' : (R.start != null ? 'スタートから約' + Math.round(V.legs[k] * MAP_M_PER_UNIT) + 'm' : 'ここから')}</div></div></div>`;
+  }).join('');
+  const later = R.later.length ? `<div class="note">後回しにしたもの（ルートに入れていない）：${R.later.map(s => esc(s.label)).join('、')}</div>` : '';
+  return `<div class="grouphead">${esc(hall)}：${V.order.length}か所・歩く距離 約${Math.round(V.total * MAP_M_PER_UNIT / 10) * 10}m（目安）</div>${rows}
+    <div class="grid"><button class="btn pri" style="grid-column:1/-1" onclick="mapApplyOrder()">この順番を「自分」の並び順にする</button></div>
+    ${later}${miss}
+    <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
+}
+
+/* ----- 操作 ----- */
+function mapKeepScroll() { const b = document.getElementById('mapbox'); if (b) mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom }; }
+function mapAfterRender() {
+  const b = document.getElementById('mapbox');
+  if (!b) return;
+  if (mapCenterOn) {
+    const [x, y] = mapCenterOn; mapCenterOn = null;
+    b.scrollLeft = x * mapZoom - b.clientWidth / 2; b.scrollTop = y * mapZoom - b.clientHeight / 2;
+  } else if (mapScroll.z) {
+    const k = mapZoom / mapScroll.z;
+    b.scrollLeft = (mapScroll.l + b.clientWidth / 2) * k - b.clientWidth / 2;
+    b.scrollTop = (mapScroll.t + b.clientHeight / 2) * k - b.clientHeight / 2;
+  }
+  b.onscroll = () => { mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom }; };
+  mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom };
+}
+function mapSetMode(m) { mapMode = m; ls.set('cm_mapMode', m); mapPickStart = false; mapInfo = ''; render(); }
+function mapSetHall(h) { mapHallSel = h; ls.set('cm_mapHall', h); mapPickStart = false; mapInfo = ''; mapScroll = {}; render(); }
+function mapSetZoom(d) { mapKeepScroll(); mapZoom = Math.max(2, Math.min(16, mapZoom + d * (mapZoom >= 8 ? 2 : 1))); ls.set('cm_mapZoom', mapZoom); render(); }
+function mapSetVariant(i) { mapVariant = i; ls.set('cm_mapVariant', i); render(); }
+function mapSetColor(c) { mapPaintColor = c; ls.set('cm_paintColor', c); render(); }
+function mapSetWhole(b) { mapPaintWhole = b; ls.set('cm_paintWhole', b); render(); }
+function mapClearStart() { ls.del('cm_mapStart_' + mapHallSel); render(); }
+function mapFocus(si) {
+  const { byHall } = mapMyStops();
+  const R = mapRoute(mapHallSel, byHall[mapHallSel] || []);
+  const s = R.stops[si]; if (!s) return;
+  const b = document.getElementById('mapbox');
+  if (b) { b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); b.scrollTo({ left: (s.c.x + 1) * mapZoom - b.clientWidth / 2, top: (s.c.y + 1) * mapZoom - b.clientHeight / 2, behavior: 'smooth' }); }
+  mapShowInfo(`${s.label} ${s.items.map(it => it.circle).filter((x, i, a) => a.indexOf(x) === i).join('・')}`);
+}
+function mapShowInfo(t) { mapInfo = t; const el = document.getElementById('mapinfo'); if (el) el.textContent = t; }
+// タップした所の目盛りと、マス（あれば）と a/b
+function mapHit(ev) {
+  const svg = document.getElementById('mapsvg'), D = mapData(mapHallSel);
+  const r = svg.getBoundingClientRect();
+  const fx = (ev.clientX - r.left) / r.width * D.w, fy = (ev.clientY - r.top) / r.height * D.h;
+  const gx = Math.floor(fx), gy = Math.floor(fy);
+  const c = D.at.get(gy * D.w + gx) || null;
+  let ab = '';
+  if (c) {
+    const lx = fx - c.x, ly = fy - c.y;
+    if (c.sp === 'v' || c.sp === 'V') ab = ((ly < 1) === (c.sp === 'v')) ? 'a' : 'b';
+    else ab = ((lx < 1) === (c.sp === 'h')) ? 'a' : 'b';
+  }
+  return { D, gx, gy, c, ab };
+}
+function mapTap(ev) {
+  const { D, gx, gy, c, ab } = mapHit(ev);
+  if (mapMode === 'route') {
+    if (mapPickStart) {
+      const idx = mapNearestWalk(D, gx, gy);
+      if (idx == null) return toast('その近くに通路がありません');
+      ls.set('cm_mapStart_' + mapHallSel, idx); mapPickStart = false; mapInfo = '';
+      mapKeepScroll(); render(); return toast('スタート地点を決めました');
+    }
+    if (!c) return;
+    const lab = mapLabel(D.hall, c.b, c.n, ab);
+    const hits = S.items.filter(it => { const p = mapPlace(it.place, it.hall); return p && p.hall === D.hall && p.b === c.b && p.n === c.n && (!p.ab || p.ab === ab); });
+    return mapShowInfo(lab + (hits.length ? '：' + hits.map(it => `${it.circle}（${owner(it) || '担当なし'}）`).join('、') : ''));
+  }
+  if (!c) return;
+  const key = c.b + c.n + (mapPaintWhole ? '' : ab), pk = mapPaintKey(D.hall);
+  const paint = ls.get(pk, {});
+  // マス全体と半分は重ねない
+  if (mapPaintWhole) { delete paint[c.b + c.n + 'a']; delete paint[c.b + c.n + 'b']; } else delete paint[c.b + c.n];
+  if (mapPaintColor === 'erase' || paint[key] === mapPaintColor) delete paint[key];
+  else paint[key] = mapPaintColor;
+  ls.set(pk, paint);
+  const g = document.getElementById('mpPaint'); if (g) g.innerHTML = mapPaintSvg(D);
+  const hits = S.items.filter(it => { const p = mapPlace(it.place, it.hall); return p && p.hall === D.hall && p.b === c.b && p.n === c.n && (mapPaintWhole || !p.ab || p.ab === ab); });
+  mapShowInfo(mapLabel(D.hall, c.b, c.n, mapPaintWhole ? '' : ab) + (hits.length ? '：' + hits.map(it => it.circle).join('、') : ''));
+}
+function mapPaintMine() {
+  const { byHall } = mapMyStops();
+  const list = byHall[mapHallSel] || [];
+  if (!list.length) return toast('このホールに自分の担当はありません');
+  const pk = mapPaintKey(mapHallSel), paint = ls.get(pk, {});
+  list.forEach(s => { paint[s.c.b + s.c.n + s.ab] = MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR['']; });
+  ls.set(pk, paint); render(); toast(`${list.length}か所を優先度の色で塗りました`);
+}
+function mapPaintClear() {
+  if (!confirm(`${mapHallSel} の色を全部消しますか？`)) return;
+  ls.del(mapPaintKey(mapHallSel)); render();
+}
+// ルートの順番を「自分」の並び順に（「行く順に並び替え」の画面で確認してから保存）
+function mapApplyOrder() {
+  const { byHall } = mapMyStops();
+  const R = mapRoute(mapHallSel, byHall[mapHallSel] || []);
+  if (!R.variants) return;
+  const V = R.variants[Math.min(mapVariant, R.variants.length - 1)];
+  const keys = [];
+  V.order.forEach(si => R.stops[si].items.forEach(it => { if (!keys.includes(it.key)) keys.push(it.key); }));
+  const items = myOpenItems();
+  const rest = items.filter(it => !keys.includes(it.key)).map(it => it.key);
+  S.myOrder = keys.concat(rest).concat((S.myOrder || []).filter(k => !items.some(it => it.key === k)));
+  view = 'mine'; ls.set(K.view, 'mine'); sortMode = true; selectMode = false; selected.clear();
+  render(); window.scrollTo(0, 0);
+  toast(`${mapHallSel} の${keys.length}件をルートの順に並べました${rest.length ? '（ほかは後ろ）' : ''}。確認して「この順番で保存」`);
+}
 </script>
 </body>
 </html>
