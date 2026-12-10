@@ -5,6 +5,7 @@
 // ・依頼物リスト（受け取る人用・開会前に印刷）：その人が頼んだもの。頼んだ数・単価・金額・だれから受け取るか。受け取りのチェック欄
 // ・どちらも数が2個以上は白文字・黒塗り。人ごとに14行で改ページして、右上にページ番号（1/3）
 // 使い方：日・種類・人（空＝全員）を選んで「作る」にチェック。人ごとのPDFと、全員分を1つにしたPDFができる（同じ名前の古いPDFはゴミ箱へ）
+// 作り方：Googleドキュメントに表を作って PDF にし、ドキュメントはゴミ箱へ（HTML からの変換はセルの塗りつぶしが消えるので使わない）
 // 保存先：ドライブの「C109_リスト」フォルダ（スクリプトプロパティ LIST_FOLDER_ID。初回に自動で作る）。共有の設定は変えない
 const PRINT_SHEET = 'リスト印刷';
 const PRINT_CELLS = { day: 'B4', kind: 'B5', who: 'B6', run: 'B7', result: 'B8' };
@@ -106,76 +107,101 @@ function printListData_(ss, day, mode) {
   return byPerson;
 }
 
-function printEsc_(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function printYen_(n) { return n == null ? '' : '¥' + Number(n).toLocaleString('ja-JP'); }
+function printReqNames_(req) { return Object.keys(req).map(k => `${k}×${req[k]}`).join('、'); }
 
 // 1ページに入れる行の数（ページ番号「1/3」を自分で付けるため、行数で区切る）
-const PRINT_ROWS_PER_PAGE = 14;
-// 数が2個以上は白い文字・黒の塗りつぶしで目立たせる
-function printQty_(n) {
-  return n >= 2 ? `<td class="c hl" bgcolor="#000000" style="background-color:#000000;color:#ffffff;font-weight:bold"><span style="color:#ffffff">${n}</span></td>`
-    : `<td class="c b">${n || ''}</td>`;
-}
-function printReqNames_(req) { return Object.keys(req).map(k => `${printEsc_(k)}×${req[k]}`).join('、'); }
+const PRINT_ROWS_PER_PAGE = 13;
+// 列：名前・幅(pt)・寄せ（c＝中央、r＝右）・数の列（2個以上を黒塗り白文字）・小さい文字
+// A4横（842pt）から左右の余白を引いた 786pt に収める
+const PRINT_COLS = {
+  buy: [['済', 20, 'c'], ['配置', 52], ['サークル名', 112], ['頒布物', 166], ['価格', 46, 'r'], ['数', 26, 'c', 'qty'], ['金額', 50, 'r'],
+    ['優先度', 70], ['備考', 80, '', '', 'small'], ['実際の価格・メモ', 68], ['欲しい人', 90, '', '', 'small']],
+  req: [['受取', 24, 'c'], ['配置', 56], ['サークル名', 156], ['頒布物', 312], ['頼んだ数', 48, 'c', 'qty'], ['単価', 52, 'r'], ['金額', 56, 'r'], ['受け取り元', 74]],
+};
 
-// 人ごとのページ（ページ番号付き）の配列を返す
-function printPersonHtml_(day, mode, m, list) {
+// 人ごとのページ（ページ番号付き）。{ title, pn, sub, mode, rows, foot } の配列
+function printPersonPages_(day, mode, m, list) {
   const dayLabel = day.replace('_', ' ');
-  let head, sub, foot = '', rowsHtml;
+  let rows, sum = 0, title, sub, foot = '';
   if (mode === 'buy') {
-    let sum = 0;
-    rowsHtml = list.map(it => {
+    rows = list.map(it => {
       const n = Object.keys(it.req).reduce((a, k) => a + it.req[k], 0);
       const amt = it.price != null && n ? it.price * n : null;
       if (amt != null) sum += amt;
-      return `<tr><td class="ck">□</td><td class="nw">${printEsc_(it.place)}</td><td>${printEsc_(it.circle)}</td><td>${printEsc_(it.item)}</td>`
-        + `<td class="r">${printYen_(it.price)}</td>${printQty_(n)}<td class="r">${printYen_(amt)}</td>`
-        + `<td class="nw">${printEsc_([it.priority, it.type].filter(Boolean).join(' '))}</td><td class="s">${printEsc_(it.note)}</td><td class="w"></td><td class="nm">${printReqNames_(it.req)}</td></tr>`;
+      return ['□', it.place, it.circle, it.item, printYen_(it.price), n || '', printYen_(amt),
+        [it.priority, it.type].filter(Boolean).join(' '), it.note, '', printReqNames_(it.req)];
     });
-    head = `お品書きリスト　${printEsc_(m)}`;
-    sub = `${printEsc_(dayLabel)}　${list.length}件　必要金額の目安 ${printYen_(sum)}（価格×数。価格が空の行は入っていません）`;
-    head = { title: head, cols: `<colgroup><col style="width:7mm"><col style="width:18mm"><col style="width:40mm"><col><col style="width:16mm"><col style="width:9mm"><col style="width:17mm"><col style="width:25mm"><col style="width:28mm"><col style="width:24mm"><col style="width:32mm"></colgroup>`,
-      th: '<th>済</th><th>配置</th><th>サークル名</th><th>頒布物</th><th>価格</th><th>数</th><th>金額</th><th>優先度</th><th>備考</th><th>実際の価格・メモ</th><th>欲しい人</th>' };
+    title = `お品書きリスト　${m}`;
+    sub = `${dayLabel}　${list.length}件　必要金額の目安 ${printYen_(sum)}（価格×数。価格が空の行は入っていません）`;
   } else {
-    let sum = 0;
-    rowsHtml = list.map(it => {
+    rows = list.map(it => {
       const want = it.req[m] || 0;
       const unit = it.actualPrice != null ? it.actualPrice : it.price;
       const amt = unit != null ? unit * want : null;
       if (amt != null) sum += amt;
-      return `<tr><td class="ck">□</td><td class="nw">${printEsc_(it.place)}</td><td>${printEsc_(it.circle)}</td><td>${printEsc_(it.item)}</td>`
-        + `${printQty_(want)}<td class="r">${printYen_(unit)}</td><td class="r">${printYen_(amt)}</td><td>${printEsc_(it.transfer || it.buyer)}</td></tr>`;
+      return ['□', it.place, it.circle, it.item, want || '', printYen_(unit), printYen_(amt), it.transfer || it.buyer];
     });
-    head = { title: `依頼物リスト　${printEsc_(m)}`, cols: `<colgroup><col style="width:8mm"><col style="width:20mm"><col style="width:55mm"><col><col style="width:16mm"><col style="width:18mm"><col style="width:20mm"><col style="width:26mm"></colgroup>`,
-      th: '<th>受取</th><th>配置</th><th>サークル名</th><th>頒布物</th><th>頼んだ数</th><th>単価</th><th>金額</th><th>受け取り元</th>' };
-    sub = `${printEsc_(dayLabel)}　${list.length}件　合計 ${printYen_(sum)}（単価×頼んだ数。価格が空の行は入っていません）`;
-    foot = '<p class="sub">単価は実際の価格（なければ予定の価格）。完売などで買えなかった分は、受け取るときに合計から引いてください</p>';
+    title = `依頼物リスト　${m}`;
+    sub = `${dayLabel}　${list.length}件　合計 ${printYen_(sum)}（単価×頼んだ数。価格が空の行は入っていません）`;
+    foot = '単価は実際の価格（なければ予定の価格）。完売などで買えなかった分は、受け取るときに合計から引いてください';
   }
-  const pages = [];
-  for (let i = 0; i < rowsHtml.length; i += PRINT_ROWS_PER_PAGE) pages.push(rowsHtml.slice(i, i + PRINT_ROWS_PER_PAGE));
-  if (!pages.length) pages.push([]);
-  return pages.map((rows, i) => `<div class="pg"><table class="hd"><tr><td><h1>${head.title}</h1></td><td class="pn">${i + 1}/${pages.length}</td></tr></table>`
-    + (i === 0 ? `<p class="sub">${sub}</p>` : `<p class="sub">${printEsc_(dayLabel)}　（つづき）</p>`)
-    + `<table class="lt">${head.cols}<thead><tr>${head.th}</tr></thead><tbody>${rows.join('')}</tbody></table>`
-    + (i === pages.length - 1 ? foot : '') + '</div>');
+  const chunks = [];
+  for (let i = 0; i < rows.length; i += PRINT_ROWS_PER_PAGE) chunks.push(rows.slice(i, i + PRINT_ROWS_PER_PAGE));
+  if (!chunks.length) chunks.push([]);
+  return chunks.map((r, i) => ({ mode, title, pn: `${i + 1}/${chunks.length}`, sub: i === 0 ? sub : `${dayLabel}　（つづき）`,
+    rows: r, foot: i === chunks.length - 1 ? foot : '' }));
 }
 
-function printDocHtml_(pages) {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-    @page { size: A4 landscape; margin: 8mm 10mm; }
-    body { font-family: sans-serif; font-size: 10pt; color: #000; }
-    h1 { font-size: 13pt; margin: 0; } .sub { font-size: 8.5pt; margin: 1mm 0 2mm; }
-    table.hd { width: 100%; border-collapse: collapse; } table.hd td { border: none; padding: 0; vertical-align: bottom; }
-    .pn { text-align: right; font-size: 11pt; font-weight: bold; white-space: nowrap; }
-    table.lt { border-collapse: collapse; width: 100%; table-layout: fixed; }
-    table.lt th, table.lt td { font-size: 10pt; border: 1px solid #555; padding: 1mm 1.2mm; vertical-align: top; word-break: break-all; overflow-wrap: anywhere; }
-    table.lt th { background: #e8e8e8; font-size: 9pt; white-space: nowrap; overflow: hidden; }
-    tr { page-break-inside: avoid; }
-    .c { text-align: center; } .r { text-align: right; white-space: nowrap; } .nw { white-space: nowrap; } .b { font-weight: bold; }
-    .hl { background: #000; color: #fff; font-weight: bold; }
-    .ck { text-align: center; font-size: 12pt; } .s { font-size: 9pt; } .nm { font-size: 9pt; }
-    .pg + .pg { page-break-before: always; }
-  </style></head><body>${pages.join('')}</body></html>`;
+// Googleドキュメントで表を作って PDF にする（HTML からの変換はセルの塗りつぶしが消えるため）
+function printBuildPdf_(name, pages) {
+  const doc = DocumentApp.create(name.replace(/\.pdf$/, ''));
+  try {
+    const body = doc.getBody();
+    body.setPageWidth(842).setPageHeight(595).setMarginTop(24).setMarginBottom(24).setMarginLeft(28).setMarginRight(28);
+    const H = DocumentApp.HorizontalAlignment, V = DocumentApp.VerticalAlignment;
+    const para = (p, size, bold) => { p.setSpacingBefore(0).setSpacingAfter(2).setLineSpacing(1); p.editAsText().setFontSize(size).setBold(!!bold); return p; };
+    pages.forEach((pg, pi) => {
+      const cols = PRINT_COLS[pg.mode];
+      if (pi) body.appendPageBreak();
+      const t = pi ? body.appendParagraph('') : body.getParagraphs()[0];
+      t.setText(`${pg.title}　　（${pg.pn}）`);
+      para(t, 14, true);
+      t.editAsText().setFontSize(t.getText().length - pg.pn.length - 2, t.getText().length - 1, 12);
+      para(body.appendParagraph(pg.sub), 8.5);
+      const data = [cols.map(c => c[0])].concat(pg.rows.map(r => r.map(v => String(v == null ? '' : v))));
+      const tb = body.appendTable(data);
+      tb.setBorderColor('#555555').setBorderWidth(0.75);
+      tb.editAsText().setFontSize(10).setBold(false).setForegroundColor('#000000');
+      cols.forEach((c, ci) => tb.setColumnWidth(ci, c[1]));
+      for (let ri = 0; ri < data.length; ri++) {
+        const row = tb.getRow(ri);
+        for (let ci = 0; ci < cols.length; ci++) {
+          const cell = row.getCell(ci), c = cols[ci];
+          cell.setPaddingTop(2).setPaddingBottom(2).setPaddingLeft(3).setPaddingRight(3);
+          const p = cell.getChild(0).asParagraph();
+          p.setSpacingBefore(0).setSpacingAfter(0).setLineSpacing(1);
+          if (ri === 0) {
+            cell.setBackgroundColor('#e8e8e8').setVerticalAlignment(V.CENTER);
+            cell.editAsText().setFontSize(9).setBold(true);
+            p.setAlignment(H.CENTER);
+            continue;
+          }
+          if (c[2] === 'c') p.setAlignment(H.CENTER); else if (c[2] === 'r') p.setAlignment(H.RIGHT);
+          if (c[4] === 'small') cell.editAsText().setFontSize(9);
+          if (c[3] === 'qty' && data[ri][ci] !== '') {
+            cell.editAsText().setBold(true);
+            if (Number(data[ri][ci]) >= 2) { cell.setBackgroundColor('#000000'); cell.editAsText().setForegroundColor('#ffffff'); }
+          }
+        }
+      }
+      if (pg.foot) para(body.appendParagraph(pg.foot), 8.5);
+    });
+    doc.saveAndClose();
+    return DriveApp.getFileById(doc.getId()).getAs('application/pdf').setName(name);
+  } finally {
+    try { DriveApp.getFileById(doc.getId()).setTrashed(true); } catch (e) {}
+  }
 }
 
 function printFolder_() {
@@ -185,10 +211,10 @@ function printFolder_() {
   PROP.setProperty('LIST_FOLDER_ID', f.getId());
   return f;
 }
-function printSave_(folder, name, html) {
+function printSave_(folder, name, pages) {
+  const pdf = printBuildPdf_(name, pages);
   const it = folder.getFilesByName(name);
   while (it.hasNext()) it.next().setTrashed(true);
-  const pdf = Utilities.newBlob(html, 'text/html', name.replace(/\.pdf$/, '.html')).getAs('application/pdf').setName(name);
   return folder.createFile(pdf);
 }
 
@@ -204,12 +230,12 @@ function makePrintLists_(ss, day, mode, only) {
   targets.forEach(m => {
     const list = byPerson[m] || [];
     if (!list.length) { skipped.push(m); return; }
-    const pages = printPersonHtml_(day, mode, m, list);
+    const pages = printPersonPages_(day, mode, m, list);
     sections.push.apply(sections, pages);
-    files.push(printSave_(folder, `${dayShort}_${label}_${m}.pdf`, printDocHtml_(pages)).getUrl());
+    files.push(printSave_(folder, `${dayShort}_${label}_${m}.pdf`, pages).getUrl());
   });
   let all = '';
-  if (!only && files.length > 1) all = printSave_(folder, `${dayShort}_${label}_全員.pdf`, printDocHtml_(sections)).getUrl();
+  if (!only && files.length > 1) all = printSave_(folder, `${dayShort}_${label}_全員.pdf`, sections).getUrl();
   return { files, skipped, all, folderUrl: folder.getUrl() };
 }
 
