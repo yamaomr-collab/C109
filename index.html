@@ -266,29 +266,47 @@
   .optrow { display: flex; gap: 6px; margin-top: 6px; }
   .optrow .chip { flex: 1; }
   /* 地図 */
-  .mapseg { margin-bottom: 6px; }
+  .mapseg { margin-bottom: 6px; padding: 2px; }
+  .mapseg button { min-height: 36px; padding: 4px; }
   .maprow { flex-wrap: wrap; margin-bottom: 6px; }
   .mapcnt { margin-left: 4px; background: var(--accent); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; }
-  .mapcol { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; flex: none; }
-  .mapcol.on { border-color: var(--text); }
+  .mapcols { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 14px 0 4px; }
+  .mapcol { width: 52px; height: 52px; border-radius: 50%; border: 3px solid rgba(0,0,0,.15); flex: none; }
   .mapvar { display: inline-flex; margin: 0; padding: 2px; }
   .mapvar button { padding: 4px 10px; min-height: 36px; }
-  .mapinfo { min-height: 22px; font-size: 13px; color: var(--sub); margin: 2px 2px 6px; }
-  .mapbox { position: relative; overflow: auto; height: 62vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
-  .mapbox svg { display: block; }
+  .mapmain { display: flex; gap: 0; height: 60vh; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+  .mapbox { position: relative; flex: 1 1 auto; min-width: 0; overflow: auto; background: #fff; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain; }
+  .mapbox svg { display: block; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .mapzoom { position: sticky; top: 6px; left: 0; height: 0; z-index: 2; display: flex; justify-content: flex-end; gap: 6px; padding-right: 6px; }
-  .mapzoom button { width: 44px; height: 44px; border-radius: 50%; background: rgba(30,35,48,.85); color: #fff; font-size: 22px; font-weight: 700; }
+  .mapzoom button { width: 40px; height: 40px; border-radius: 50%; background: rgba(30,35,48,.8); color: #fff; font-size: 20px; font-weight: 700; }
+  .mapside { flex: 0 0 34%; max-width: 170px; overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel); overscroll-behavior: contain; }
+  .mapside-empty { padding: 10px 8px; font-size: 12px; color: var(--sub); }
+  .msrow { display: flex; border-bottom: 1px solid var(--line); cursor: pointer; min-height: 44px; }
+  .msrow.on { background: var(--panel2); outline: 2px solid var(--accent); outline-offset: -2px; }
+  .msrow.dim { opacity: .55; }
+  .msbar { flex: 0 0 7px; }
+  .msbody { flex: 1; min-width: 0; padding: 4px 6px; }
+  .msl { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+  .msno { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; border-radius: 9px; color: #fff; font-size: 11px; padding: 0 3px; }
+  .msn { font-size: 12px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+  .mss { font-size: 11px; color: var(--sub); }
+  .mapdetail { height: 138px; overflow-y: auto; margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+  .mdhint { color: var(--sub); font-size: 13px; padding: 6px 0; }
+  .mdh { display: flex; align-items: center; gap: 8px; } .mdh .chip { margin-left: auto; }
+  .mddot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+  .mdi { border-top: 1px solid var(--line); padding: 5px 0; cursor: pointer; }
+  .mds { font-size: 12px; color: var(--sub); }
   .mapbox .ma { fill: #dde8f5; } .mapbox .mw { fill: #fff; } .mapbox .mb { fill: #9aa3b0; }
   .mapbox .mc { fill: #fff; stroke: #3d4659; stroke-width: .08; }
   .mapbox .mp { opacity: .6; }
-  .mapbox .mn { font-size: .8px; text-anchor: middle; fill: #2a3142; font-family: system-ui, sans-serif; }
-  .mapbox .ml { font-size: 2.2px; font-weight: 700; text-anchor: middle; fill: #13906a; font-family: system-ui, sans-serif; }
+  .mapbox .msel { fill: none; stroke: #111; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
+  .mapbox .mn { font-size: .8px; text-anchor: middle; fill: #2a3142; font-family: system-ui, sans-serif; pointer-events: none; }
+  .mapbox .ml { font-size: 2.2px; font-weight: 700; text-anchor: middle; fill: #13906a; font-family: system-ui, sans-serif; pointer-events: none; }
   .mapbox .ml.wl { font-size: 1.6px; }
-  .mapbox .mr { fill: none; stroke: #e5484d; stroke-width: .45; stroke-linejoin: round; stroke-linecap: round; opacity: .85; }
+  .mapbox .mr { fill: none; stroke: #e5484d; stroke-width: .45; stroke-linejoin: round; stroke-linecap: round; opacity: .85; pointer-events: none; }
+  .mapbox .mpin, .mapbox .mstart { pointer-events: none; }
   .mapbox .mpin text, .mapbox .mstart text { font-size: 1.3px; font-weight: 800; text-anchor: middle; fill: #fff; font-family: system-ui, sans-serif; }
   .mapbox .mstart circle { fill: #111; }
-  .maplist { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
-  .mapno { flex: none; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 </style>
 </head>
 <body>
@@ -305,7 +323,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v53'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v54'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -597,6 +615,7 @@ function mySorted(list) {
 
 let lastRenderAt = 0;
 function render(keepQ) {
+  if (mapBusy && view === 'map') { mapRenderPending = true; return; } // 地図を2本指で拡大中は描き直さない
   lastRenderAt = Date.now();
   const qa = document.activeElement && document.activeElement.id === 'qbox';
   if (guideEdit) syncEditor(); // 自動更新で書きかけが消えないように
@@ -2688,25 +2707,6 @@ async function importTo(it) {
   refresh();
 }
 
-(async () => {
-  await readTokenFromHash();
-  token = loadToken();
-  render();
-  if (token) { await refresh(); flush(); }
-  signalReady();
-  if (IMPORT_MODE && !token) toast('先にこの画面でDiscordログインしてから、もう一度カタログでボタンを押してください');
-})();
-setInterval(flush, CONFIG.FLUSH_MS);
-setInterval(() => { if (document.visibilityState === 'visible') { refresh(); autoUpdateCheck(); } }, CONFIG.POLL_MS);
-window.addEventListener('online', () => { flush(); refresh(); });
-window.addEventListener('offline', render);
-// iPhoneのホーム画面アプリは、閉じても裏で止まっているだけのことが多い。戻ってきたら必ず取り直す
-const wake = () => { if (document.visibilityState === 'visible') { flush(); refresh(); autoUpdateCheck(true); } };
-document.addEventListener('visibilitychange', wake);
-window.addEventListener('pageshow', wake);
-window.addEventListener('focus', wake);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-
 /* ===== 地図（回る順番・白地図） ===== */
 // 地図データは map-data.js（Webカタログの白地図からマスの位置だけを読み取ったもの。画像は入れていない）。初めて地図を開いたときに読む
 // 1目盛り＝元の地図の10px（1マス＝2×2目盛り）。歩く距離は 1目盛り≒0.9m の目安
@@ -3040,56 +3040,128 @@ function renderMap() {
     const s = V && R.stops[V.order[0]];
     mapCenterOn = s ? [s.c.x + 1, s.c.y + 1] : [D.w / 2, D.h / 2];
   }
-  const seg = `<div class="seg mapseg"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図（色ぬり）</button></div>`;
+  if (mapSel && mapSel.hall !== hall) mapSel = null;
+  const seg = `<div class="seg mapseg"><button class="${mapMode === 'route' ? 'on' : ''}" onclick="mapSetMode('route')">回る順番</button><button class="${mapMode === 'paint' ? 'on' : ''}" onclick="mapSetMode('paint')">白地図</button></div>`;
   const halls = `<div class="row maprow">${MAP_HALLS.map(h => {
     const n = (byHall[h] || []).filter(s => !s.later).length;
     return `<button class="chip sm ${h === hall ? 'on' : ''}" onclick="mapSetHall('${h}')">${h}${mapMode === 'route' && n ? `<b class="mapcnt">${n}</b>` : ''}</button>`;
   }).join('')}</div>`;
-  let tools = '';
-  if (mapMode === 'paint') {
-    tools = `<div class="row maprow">${MAP_PAINT_COLORS.map(c => `<button class="mapcol ${c === mapPaintColor ? 'on' : ''}" style="background:${c}" onclick="mapSetColor('${c}')" aria-label="色"></button>`).join('')}
-      <button class="chip sm ${mapPaintColor === 'erase' ? 'on' : ''}" onclick="mapSetColor('erase')">消しゴム</button></div>
-      <div class="row maprow"><button class="chip sm ${mapPaintWhole ? '' : 'on'}" onclick="mapSetWhole(false)">a/b の半分ずつ</button><button class="chip sm ${mapPaintWhole ? 'on' : ''}" onclick="mapSetWhole(true)">マス全体</button>
-      <button class="chip sm" onclick="mapPaintMine()">自分の担当を塗る</button><button class="chip sm" onclick="mapPaintClear()">全部消す</button></div>`;
-  } else {
-    tools = `<div class="row maprow">
-      <button class="chip sm ${mapPickStart ? 'on' : ''}" onclick="mapPickStart=!mapPickStart;mapInfo=mapPickStart?'地図の上で、スタートする場所をタップしてください':'';render()">${mapPickStart ? '📍 タップで選ぶ…（やめる）' : '📍 スタート地点を選ぶ'}</button>
+  const tools = mapMode === 'paint'
+    ? `<div class="row maprow"><button class="chip sm" onclick="mapPaintMine()">自分の担当を塗る</button><button class="chip sm" onclick="mapPaintClear()">色を全部消す</button></div>`
+    : `<div class="row maprow">
+      <button class="chip sm ${mapPickStart ? 'on' : ''}" onclick="mapPickStart=!mapPickStart;render()">${mapPickStart ? '📍 タップで選ぶ…（やめる）' : '📍 スタート地点'}</button>
       ${R && R.start != null ? `<button class="chip sm" onclick="mapClearStart()">スタートを消す</button>` : ''}
       ${R && R.variants ? `<span class="seg mapvar"><button class="${v === 0 ? 'on' : ''}" onclick="mapSetVariant(0)">最短</button><button class="${v === 1 ? 'on' : ''}" onclick="mapSetVariant(1)">優先度を先に</button></span>` : ''}</div>`;
-  }
   const zoom = `<div class="mapzoom"><button onclick="mapSetZoom(-1)" aria-label="縮小">－</button><button onclick="mapSetZoom(1)" aria-label="拡大">＋</button></div>`;
-  const svg = `<div class="mapbox" id="mapbox">${zoom}<svg id="mapsvg" width="${W}" height="${H}" viewBox="0 0 ${D.w} ${D.h}" onclick="mapTap(event)">
-    ${mapBaseSvg(D)}<g id="mpPaint">${mapMode === 'paint' ? mapPaintSvg(D) : ''}</g>${mapMode === 'route' ? mapRouteSvg(D, R, v) : ''}</svg></div>`;
-  const info = `<div class="mapinfo" id="mapinfo">${mapInfo ? esc(mapInfo) : ''}</div>`;
+  const svg = `<div class="mapbox" id="mapbox">${zoom}<svg id="mapsvg" width="${W}" height="${H}" viewBox="0 0 ${D.w} ${D.h}">
+    ${mapBaseSvg(D)}<g id="mpPaint">${mapPaintSvg(D)}</g>${mapMode === 'route' ? mapRouteSvg(D, R, v) : ''}<g id="mpSel">${mapSelSvg()}</g></svg></div>`;
+  const side = `<div class="mapside" id="mapside">${mapSideList(D, R, v)}</div>`;
+  const detail = `<div class="mapdetail" id="mapdetail">${mapDetailHtml()}</div>`;
   let below = '';
-  if (mapMode === 'route') below = mapRouteList(hall, R, v, missing);
-  else below = `<div class="note" style="margin-top:8px">マスをタップすると、選んだ色で塗ります（同じ色をもう一度タップで消す）。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。<br>a/b は、番号が増える向きに a → b。お誕生日席（島の端）は左右に分かれます。</div>`;
-  return `<div class="mapwrap">${seg}${halls}${tools}${info}${svg}${below}</div>`;
+  if (mapMode === 'route') below = mapRouteFoot(hall, R, v, missing);
+  else below = `<div class="note">マスをタップ＝下に詳細。<b>長押し＝色をぬる</b>（a/b の半分ずつ・マス全体）。2本指で拡大・縮小。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。<br>右の一覧は、この日の買い物リストにあるこのホールのサークルと、色をぬったスペース。</div>`;
+  return `<div class="mapwrap">${seg}${halls}${tools}<div class="mapmain" id="mapmain">${svg}${side}</div>${detail}${below}</div>`;
 }
-function mapRouteList(hall, R, v, missing) {
-  const miss = missing.length ? `<div class="note">地図に出せなかった担当（配置が読めない）：${missing.map(it => esc(it.place || '配置なし') + ' ' + esc(it.circle)).join('、')}</div>` : '';
-  if (!R || !R.variants) {
-    return `<div class="empty">${esc(hall)} に、未完了の自分の担当はありません${R && R.later.length ? `<br><small>後回し：${R.later.map(s => esc(s.label)).join('、')}</small>` : ''}</div>${miss}`;
+
+// 右の一覧の行。回る順番＝ルートの順。白地図＝買い物リストにあるこのホールのサークル＋色をぬったスペース
+function mapSideEntries(D, R, v) {
+  if (mapMode === 'route') {
+    if (!R) return [];
+    const out = [];
+    if (R.variants) {
+      const V = R.variants[v];
+      V.order.forEach((si, k) => {
+        const s = R.stops[si];
+        out.push({ b: s.c.b, n: s.c.n, ab: s.ab, label: s.label, color: MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR[''], no: k + 1,
+          name: s.items[0].circle + (s.items.length > 1 ? ` ほか${s.items.length - 1}` : ''),
+          sub: (s.shutter ? '🚪' : '') + (s.prio || '') + ' ' + (k || R.start != null ? '約' + Math.round(V.legs[k] * MAP_M_PER_UNIT) + 'm' : '') });
+      });
+    }
+    R.later.forEach(s => out.push({ b: s.c.b, n: s.c.n, ab: s.ab, label: s.label, color: '', no: '', name: s.items[0].circle, sub: '後回し', dim: true }));
+    return out;
   }
-  const V = R.variants[v];
-  const rows = V.order.map((si, k) => {
-    const s = R.stops[si], it = s.items[0];
-    return `<div class="maplist" onclick="mapFocus(${si})"><span class="mapno" style="background:${MAP_PRIO_COLOR[s.prio] || MAP_PRIO_COLOR['']}">${k + 1}</span>
-      <div style="flex:1;min-width:0"><b>${esc(s.label)}</b> ${esc(it.circle)}${s.items.length > 1 ? `<span class="team">（ほか${s.items.length - 1}件）</span>` : ''}
-      <div class="team">${s.shutter ? '🚪シャッター ' : ''}${s.prio ? '優先度' + esc(s.prio) + ' ' : ''}${k ? '前から約' + Math.round(V.legs[k] * MAP_M_PER_UNIT) + 'm' : (R.start != null ? 'スタートから約' + Math.round(V.legs[k] * MAP_M_PER_UNIT) + 'm' : 'ここから')}</div></div></div>`;
+  const paint = ls.get(mapPaintKey(D.hall), {});
+  const map = {};
+  S.items.forEach(it => {
+    const p = mapPlace(it.place, it.hall);
+    if (!p || p.hall !== D.hall || !D.cells[p.b + p.n]) return;
+    const k = p.b + p.n + p.ab;
+    const e = map[k] = map[k] || { b: p.b, n: p.n, ab: p.ab, names: [] };
+    if (!e.names.includes(it.circle)) e.names.push(it.circle);
+  });
+  Object.keys(paint).forEach(k => {
+    const m = k.match(/^(.+?)(\d+)([ab]?)$/);
+    if (!m || !D.cells[m[1] + m[2]]) return;
+    const half = map[k] || (!m[3] && (map[k + 'a'] || map[k + 'b']));
+    if (!half) map[k] = { b: m[1], n: Number(m[2]), ab: m[3], names: [] };
+  });
+  const order = Object.keys(D.blocks);
+  return Object.values(map)
+    .sort((a, b) => (order.indexOf(a.b) - order.indexOf(b.b)) || (a.n - b.n) || a.ab.localeCompare(b.ab))
+    .map(e => ({ b: e.b, n: e.n, ab: e.ab, label: mapLabel(D.hall, e.b, e.n, e.ab), color: paint[e.b + e.n + e.ab] || paint[e.b + e.n] || (e.ab ? '' : paint[e.b + e.n + 'a'] || paint[e.b + e.n + 'b']) || '', no: '', name: e.names.join('・'), sub: '' }));
+}
+function mapSideList(D, R, v) {
+  const list = mapSideEntries(D, R, v);
+  if (!list.length) return `<div class="mapside-empty">${mapMode === 'route' ? 'このホールに未完了の自分の担当はありません' : 'このホールに買い物リストのサークルはありません'}</div>`;
+  return list.map(e => {
+    const on = mapSel && mapSel.b === e.b && mapSel.n === e.n && (mapSel.ab || '') === (e.ab || '');
+    return `<div class="msrow ${on ? 'on' : ''} ${e.dim ? 'dim' : ''}" data-k="${esc(e.b + e.n + e.ab)}" onclick="mapSelect('${esc(e.b)}',${e.n},'${e.ab}',true)">
+      <span class="msbar" style="background:${e.color || 'transparent'}"></span>
+      <div class="msbody"><div class="msl">${e.no ? `<b class="msno" style="background:${e.color}">${e.no}</b>` : ''}${esc(e.label.slice(1))}</div>
+      <div class="msn">${esc(e.name || '（リストになし）')}</div>${e.sub && e.sub.trim() ? `<div class="mss">${esc(e.sub)}</div>` : ''}</div></div>`;
   }).join('');
-  const later = R.later.length ? `<div class="note">後回しにしたもの（ルートに入れていない）：${R.later.map(s => esc(s.label)).join('、')}</div>` : '';
-  return `<div class="grouphead">${esc(hall)}：${V.order.length}か所・歩く距離 約${Math.round(V.total * MAP_M_PER_UNIT / 10) * 10}m（目安）</div>${rows}
-    <div class="grid"><button class="btn pri" style="grid-column:1/-1" onclick="mapApplyOrder()">この順番を「自分」の並び順にする</button></div>
-    ${later}${miss}
-    <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
+}
+// そのスペース（a/b まで。ab が空ならマス全体）にある買い物リストの品物
+function mapItemsAt(hall, b, n, ab) {
+  return S.items.filter(it => { const p = mapPlace(it.place, it.hall); return p && p.hall === hall && p.b === b && p.n === n && (!ab || !p.ab || p.ab === ab); });
+}
+function mapDetailHtml() {
+  if (mapMode === 'route' && mapPickStart) return '<div class="mdhint">地図の上で、スタートする場所をタップしてください</div>';
+  if (!mapSel) return '<div class="mdhint">マスをタップすると、ここにサークルの詳細が出ます。長押しで色をぬれます。</div>';
+  const { hall, b, n, ab } = mapSel;
+  const items = mapItemsAt(hall, b, n, ab);
+  const paint = ls.get(mapPaintKey(hall), {});
+  const col = paint[b + n + ab] || paint[b + n];
+  const head = `<div class="mdh">${col ? `<span class="mddot" style="background:${col}"></span>` : ''}<b>${esc(mapLabel(hall, b, n, ab))}</b>
+    <button class="chip sm" onclick="mapOpenPaint()">🎨 色</button></div>`;
+  if (!items.length) return head + '<div class="mdhint">このスペースは買い物リストにありません</div>';
+  return head + items.map(it => `<div class="mdi" onclick="openActions(${it.row})">
+      <div><b>${esc(it.circle)}</b> ${esc(it.place)}</div>
+      <div class="mds">${esc(it.item)}${priceOf(it) != null ? ' ・ ' + yen(priceOf(it)) : ''}${prioOf(it) ? ' ・ 優先度' + esc(prioOf(it)) : ''}${it.type ? ' ・ ' + esc(it.type) : ''}</div>
+      <div class="mds">担当 ${esc(owner(it) || 'なし')} ・ ${esc(it.status || '未')}${it.note ? ' ・ ' + esc(it.note) : ''}</div></div>`).join('');
+}
+function mapSelSvg() {
+  if (!mapSel) return '';
+  const D = mapData(mapSel.hall), c = D && D.cells[mapSel.b + mapSel.n];
+  if (!c) return '';
+  const [x, y, w, h] = mapHalf(c, mapSel.ab);
+  return `<rect class="msel" x="${x - 0.1}" y="${y - 0.1}" width="${w + 0.2}" height="${h + 0.2}"/>`;
+}
+function mapRouteFoot(hall, R, v, missing) {
+  const miss = missing.length ? `<div class="note">地図に出せなかった担当（配置が読めない）：${missing.map(it => esc(it.place || '配置なし') + ' ' + esc(it.circle)).join('、')}</div>` : '';
+  if (!R || !R.variants) return miss;
+  const V = R.variants[v];
+  return `<div class="grouphead">${esc(hall)}：${V.order.length}か所・歩く距離 約${Math.round(V.total * MAP_M_PER_UNIT / 10) * 10}m（目安）</div>
+    <div class="grid" style="margin-top:0"><button class="btn pri" style="grid-column:1/-1" onclick="mapApplyOrder()">この順番を「自分」の並び順にする</button></div>${miss}
+    <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。長押しで色をぬれます。2本指で拡大・縮小。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
 }
 
 /* ----- 操作 ----- */
+const MAP_ZMIN = 2, MAP_ZMAX = 28;
+let mapSel = null, mapPinch = null, mapBusy = false, mapRenderPending = false, mapSwallow = 0, mapLong = null, mapPaintTarget = null;
 function mapKeepScroll() { const b = document.getElementById('mapbox'); if (b) mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom }; }
+// 地図と右の一覧の高さ：画面の下に詳細の欄が収まるように
+function mapFitHeight() {
+  const m = document.getElementById('mapmain');
+  if (!m) return;
+  // ページを一番上にしたときに、地図・一覧・下の詳細がちょうど画面に収まる高さ（狭い画面では少しスクロール）
+  const top = m.getBoundingClientRect().top + scrollY;
+  m.style.height = Math.max(300, innerHeight - top - 138 - 14) + 'px';
+}
 function mapAfterRender() {
   const b = document.getElementById('mapbox');
   if (!b) return;
+  mapFitHeight();
   if (mapCenterOn) {
     const [x, y] = mapCenterOn; mapCenterOn = null;
     b.scrollLeft = x * mapZoom - b.clientWidth / 2; b.scrollTop = y * mapZoom - b.clientHeight / 2;
@@ -3100,23 +3172,93 @@ function mapAfterRender() {
   }
   b.onscroll = () => { mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom }; };
   mapScroll = { l: b.scrollLeft, t: b.scrollTop, z: mapZoom };
+  const side = document.getElementById('mapside');
+  if (side && mapSideScroll != null) side.scrollTop = mapSideScroll;
+  if (side) side.onscroll = () => { mapSideScroll = side.scrollTop; };
+  mapBindGestures(b);
 }
-function mapSetMode(m) { mapMode = m; ls.set('cm_mapMode', m); mapPickStart = false; mapInfo = ''; render(); }
-function mapSetHall(h) { mapHallSel = h; ls.set('cm_mapHall', h); mapPickStart = false; mapInfo = ''; mapScroll = {}; render(); }
-function mapSetZoom(d) { mapKeepScroll(); mapZoom = Math.max(2, Math.min(16, mapZoom + d * (mapZoom >= 8 ? 2 : 1))); ls.set('cm_mapZoom', mapZoom); render(); }
+let mapSideScroll = null;
+window.addEventListener('resize', () => { if (view === 'map') mapFitHeight(); });
+// 拡大・縮小：中心の点（画面上 mx, my）を動かさずに倍率を変える。描き直さず、SVG の大きさだけ変える
+function mapZoomAt(z, mx, my, ux, uy) {
+  const b = document.getElementById('mapbox'), svg = document.getElementById('mapsvg'), D = mapData(mapHallSel);
+  if (!b || !svg) return;
+  z = Math.max(MAP_ZMIN, Math.min(MAP_ZMAX, z));
+  if (ux == null) { ux = (b.scrollLeft + mx) / mapZoom; uy = (b.scrollTop + my) / mapZoom; }
+  mapZoom = z;
+  svg.setAttribute('width', D.w * z); svg.setAttribute('height', D.h * z);
+  b.scrollLeft = ux * z - mx; b.scrollTop = uy * z - my;
+  mapScroll = { l: b.scrollLeft, t: b.scrollTop, z };
+}
+function mapSetZoom(d) {
+  const b = document.getElementById('mapbox'); if (!b) return;
+  mapZoomAt(mapZoom * (d > 0 ? 1.4 : 1 / 1.4), b.clientWidth / 2, b.clientHeight / 2);
+  ls.set('cm_mapZoom', mapZoom);
+}
+function mapCancelLong() { if (mapLong) { clearTimeout(mapLong.t); mapLong = null; } }
+function mapBindGestures(b) {
+  const svg = document.getElementById('mapsvg');
+  const rel = (x, y) => { const r = b.getBoundingClientRect(); return [x - r.left, y - r.top]; };
+  b.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2) return;
+    mapCancelLong();
+    const [p, q] = e.touches;
+    const [mx, my] = rel((p.clientX + q.clientX) / 2, (p.clientY + q.clientY) / 2);
+    mapPinch = { d: Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) || 1, z: mapZoom, ux: (b.scrollLeft + mx) / mapZoom, uy: (b.scrollTop + my) / mapZoom };
+    mapBusy = true; e.preventDefault();
+  }, { passive: false });
+  b.addEventListener('touchmove', e => {
+    if (!mapPinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const [p, q] = e.touches;
+    const [mx, my] = rel((p.clientX + q.clientX) / 2, (p.clientY + q.clientY) / 2);
+    mapZoomAt(mapPinch.z * Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) / mapPinch.d, mx, my, mapPinch.ux, mapPinch.uy);
+  }, { passive: false });
+  const endPinch = e => {
+    if (!mapPinch || e.touches.length >= 2) return;
+    mapPinch = null; mapBusy = false; mapSwallow = Date.now() + 400; ls.set('cm_mapZoom', mapZoom);
+    if (mapRenderPending) { mapRenderPending = false; render(); }
+  };
+  b.addEventListener('touchend', endPinch); b.addEventListener('touchcancel', endPinch);
+  b.addEventListener('gesturestart', e => e.preventDefault()); // iPhone の画面ごとの拡大を止める
+  // パソコン：トラックパッドのピンチ（ctrl＋ホイール）
+  b.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const [mx, my] = rel(e.clientX, e.clientY);
+    mapZoomAt(mapZoom * Math.exp(-e.deltaY / 200), mx, my);
+    clearTimeout(mapLong && mapLong.w); ls.set('cm_mapZoom', mapZoom);
+  }, { passive: false });
+  // タップ＝選ぶ、長押し＝色をぬる
+  svg.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || mapPinch) return;
+    mapCancelLong();
+    const pt = { clientX: e.clientX, clientY: e.clientY };
+    mapLong = { x: e.clientX, y: e.clientY, t: setTimeout(() => { mapLong = null; mapSwallow = Date.now() + 600; mapLongPress(pt); }, 500) };
+  });
+  svg.addEventListener('pointermove', e => { if (mapLong && Math.hypot(e.clientX - mapLong.x, e.clientY - mapLong.y) > 10) mapCancelLong(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => svg.addEventListener(t, mapCancelLong));
+  svg.addEventListener('contextmenu', e => e.preventDefault());
+  svg.addEventListener('click', e => { if (Date.now() < mapSwallow) return; mapTap(e); });
+}
+function mapSetMode(m) { mapMode = m; ls.set('cm_mapMode', m); mapPickStart = false; mapSideScroll = 0; render(); }
+function mapSetHall(h) { mapHallSel = h; ls.set('cm_mapHall', h); mapPickStart = false; mapSel = null; mapScroll = {}; mapSideScroll = 0; render(); }
 function mapSetVariant(i) { mapVariant = i; ls.set('cm_mapVariant', i); render(); }
-function mapSetColor(c) { mapPaintColor = c; ls.set('cm_paintColor', c); render(); }
-function mapSetWhole(b) { mapPaintWhole = b; ls.set('cm_paintWhole', b); render(); }
 function mapClearStart() { ls.del('cm_mapStart_' + mapHallSel); render(); }
-function mapFocus(si) {
-  const { byHall } = mapMyStops();
-  const R = mapRoute(mapHallSel, byHall[mapHallSel] || []);
-  const s = R.stops[si]; if (!s) return;
-  const b = document.getElementById('mapbox');
-  if (b) { b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); b.scrollTo({ left: (s.c.x + 1) * mapZoom - b.clientWidth / 2, top: (s.c.y + 1) * mapZoom - b.clientHeight / 2, behavior: 'smooth' }); }
-  mapShowInfo(`${s.label} ${s.items.map(it => it.circle).filter((x, i, a) => a.indexOf(x) === i).join('・')}`);
+// 選ぶ（地図のタップ・一覧のタップ）。描き直さずに、選んだ枠・一覧・下の詳細だけ変える
+function mapSelect(b, n, ab, center) {
+  mapSel = { hall: mapHallSel, b, n: Number(n), ab: ab || '' };
+  const g = document.getElementById('mpSel'); if (g) g.innerHTML = mapSelSvg();
+  const dt = document.getElementById('mapdetail'); if (dt) dt.innerHTML = mapDetailHtml();
+  const k = b + n + (ab || '');
+  let hit = null;
+  document.querySelectorAll('#mapside .msrow').forEach(r => { const on = r.dataset.k === k; r.classList.toggle('on', on); if (on) hit = r; });
+  if (hit && !center) hit.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (center) {
+    const D = mapData(mapHallSel), c = D.cells[b + n], bx = document.getElementById('mapbox');
+    if (c && bx) bx.scrollTo({ left: (c.x + 1) * mapZoom - bx.clientWidth / 2, top: (c.y + 1) * mapZoom - bx.clientHeight / 2, behavior: 'smooth' });
+  }
 }
-function mapShowInfo(t) { mapInfo = t; const el = document.getElementById('mapinfo'); if (el) el.textContent = t; }
 // タップした所の目盛りと、マス（あれば）と a/b
 function mapHit(ev) {
   const svg = document.getElementById('mapsvg'), D = mapData(mapHallSel);
@@ -3134,29 +3276,48 @@ function mapHit(ev) {
 }
 function mapTap(ev) {
   const { D, gx, gy, c, ab } = mapHit(ev);
-  if (mapMode === 'route') {
-    if (mapPickStart) {
-      const idx = mapNearestWalk(D, gx, gy);
-      if (idx == null) return toast('その近くに通路がありません');
-      ls.set('cm_mapStart_' + mapHallSel, idx); mapPickStart = false; mapInfo = '';
-      mapKeepScroll(); render(); return toast('スタート地点を決めました');
-    }
-    if (!c) return;
-    const lab = mapLabel(D.hall, c.b, c.n, ab);
-    const hits = S.items.filter(it => { const p = mapPlace(it.place, it.hall); return p && p.hall === D.hall && p.b === c.b && p.n === c.n && (!p.ab || p.ab === ab); });
-    return mapShowInfo(lab + (hits.length ? '：' + hits.map(it => `${it.circle}（${owner(it) || '担当なし'}）`).join('、') : ''));
+  if (mapMode === 'route' && mapPickStart) {
+    const idx = mapNearestWalk(D, gx, gy);
+    if (idx == null) return toast('その近くに通路がありません');
+    ls.set('cm_mapStart_' + mapHallSel, idx); mapPickStart = false;
+    mapKeepScroll(); render(); return toast('スタート地点を決めました');
   }
   if (!c) return;
-  const key = c.b + c.n + (mapPaintWhole ? '' : ab), pk = mapPaintKey(D.hall);
-  const paint = ls.get(pk, {});
-  // マス全体と半分は重ねない
-  if (mapPaintWhole) { delete paint[c.b + c.n + 'a']; delete paint[c.b + c.n + 'b']; } else delete paint[c.b + c.n];
-  if (mapPaintColor === 'erase' || paint[key] === mapPaintColor) delete paint[key];
-  else paint[key] = mapPaintColor;
+  mapSelect(c.b, c.n, ab, false);
+}
+// 長押し：そのスペースの色を選ぶ
+function mapLongPress(pt) {
+  const { D, c, ab } = mapHit(pt);
+  if (!c) return;
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+  mapSelect(c.b, c.n, ab, false);
+  mapPaintTarget = { hall: D.hall, b: c.b, n: c.n, ab };
+  mapPaintSheet();
+}
+function mapOpenPaint() { if (!mapSel) return; mapPaintTarget = Object.assign({}, mapSel); if (!mapPaintTarget.ab) mapPaintTarget.ab = 'a'; mapPaintSheet(); }
+function mapPaintSheet() {
+  const t = mapPaintTarget; if (!t) return;
+  const names = mapItemsAt(t.hall, t.b, t.n, mapPaintWhole ? '' : t.ab).map(it => it.circle).filter((x, i, a) => a.indexOf(x) === i);
+  const lab = mapLabel(t.hall, t.b, t.n, mapPaintWhole ? '' : t.ab);
+  closeSheet();
+  showSheet(`<h3>🎨 ${esc(lab)} の色</h3>${names.length ? `<div class="item">${esc(names.join('・'))}</div>` : ''}
+    <div class="seg" style="margin-top:8px"><button class="${mapPaintWhole ? '' : 'on'}" onclick="mapPaintWhole=false;ls.set('cm_paintWhole',false);mapPaintSheet()">${esc(mapLabel(t.hall, t.b, t.n, t.ab))} だけ</button><button class="${mapPaintWhole ? 'on' : ''}" onclick="mapPaintWhole=true;ls.set('cm_paintWhole',true);mapPaintSheet()">マス全体（a・b）</button></div>
+    <div class="mapcols">${MAP_PAINT_COLORS.map(c => `<button class="mapcol" style="background:${c}" onclick="mapPaintPick('${c}')" aria-label="色"></button>`).join('')}</div>
+    <div class="grid"><button class="btn" onclick="mapPaintPick('')">色を消す</button><button class="btn" onclick="closeSheet()">やめる</button></div>`);
+}
+function mapPaintPick(color) {
+  const t = mapPaintTarget; if (!t) return;
+  const pk = mapPaintKey(t.hall), paint = ls.get(pk, {});
+  const base = t.b + t.n;
+  if (mapPaintWhole) { delete paint[base + 'a']; delete paint[base + 'b']; if (color) paint[base] = color; else delete paint[base]; }
+  else {
+    // マス全体の色があれば、もう片方に残してから半分を変える
+    if (paint[base]) { const other = t.ab === 'a' ? 'b' : 'a'; paint[base + other] = paint[base]; delete paint[base]; }
+    if (color) paint[base + t.ab] = color; else delete paint[base + t.ab];
+  }
   ls.set(pk, paint);
-  const g = document.getElementById('mpPaint'); if (g) g.innerHTML = mapPaintSvg(D);
-  const hits = S.items.filter(it => { const p = mapPlace(it.place, it.hall); return p && p.hall === D.hall && p.b === c.b && p.n === c.n && (mapPaintWhole || !p.ab || p.ab === ab); });
-  mapShowInfo(mapLabel(D.hall, c.b, c.n, mapPaintWhole ? '' : ab) + (hits.length ? '：' + hits.map(it => it.circle).join('、') : ''));
+  mapPaintColor = color || mapPaintColor;
+  closeSheet(); mapKeepScroll(); render();
 }
 function mapPaintMine() {
   const { byHall } = mapMyStops();
@@ -3185,6 +3346,26 @@ function mapApplyOrder() {
   render(); window.scrollTo(0, 0);
   toast(`${mapHallSel} の${keys.length}件をルートの順に並べました${rest.length ? '（ほかは後ろ）' : ''}。確認して「この順番で保存」`);
 }
+
+(async () => {
+  await readTokenFromHash();
+  token = loadToken();
+  render();
+  if (token) { await refresh(); flush(); }
+  signalReady();
+  if (IMPORT_MODE && !token) toast('先にこの画面でDiscordログインしてから、もう一度カタログでボタンを押してください');
+})();
+setInterval(flush, CONFIG.FLUSH_MS);
+setInterval(() => { if (document.visibilityState === 'visible') { refresh(); autoUpdateCheck(); } }, CONFIG.POLL_MS);
+window.addEventListener('online', () => { flush(); refresh(); });
+window.addEventListener('offline', render);
+// iPhoneのホーム画面アプリは、閉じても裏で止まっているだけのことが多い。戻ってきたら必ず取り直す
+const wake = () => { if (document.visibilityState === 'visible') { flush(); refresh(); autoUpdateCheck(true); } };
+document.addEventListener('visibilitychange', wake);
+window.addEventListener('pageshow', wake);
+window.addEventListener('focus', wake);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+
 </script>
 </body>
 </html>
