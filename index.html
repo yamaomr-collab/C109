@@ -304,9 +304,11 @@
   .mddot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
   .mdi { border-top: 1px solid var(--line); padding: 5px 0; cursor: pointer; }
   .mds { font-size: 11px; color: var(--sub); }
+  .mdcat { float: right; min-height: 32px !important; padding: 2px 10px; font-size: 12px; margin-left: 6px; text-decoration: none; color: var(--text); }
   .mapbox .ma { fill: #dde8f5; } .mapbox .mw { fill: #fff; } .mapbox .mb { fill: #9aa3b0; }
   .mapbox .mc { fill: #fff; stroke: #3d4659; stroke-width: .08; }
   .mapbox .mp { opacity: .6; }
+  .mapbox .mg { fill: #b9bec8; opacity: .75; }
   .mapbox .msel { fill: none; stroke: #111; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
   .mapbox .mn { font-size: .8px; text-anchor: middle; fill: #2a3142; font-family: system-ui, sans-serif; pointer-events: none; }
   .mapbox .ml { font-size: 2.2px; font-weight: 700; text-anchor: middle; fill: #13906a; font-family: system-ui, sans-serif; pointer-events: none; }
@@ -331,7 +333,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v55'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v56'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -2998,6 +3000,19 @@ function mapBaseSvg(D) {
   });
   return (D.base = `<rect class="ma" x="0" y="0" width="${w}" height="${h}"/>${parts.join('')}${cells.join('')}${labels.join('')}`);
 }
+// グループの買い物リスト（スプシの日別シート）にあるスペースを薄い灰色に（白地図）
+function mapGroupSvg(D) {
+  const seen = new Set(), out = [];
+  S.items.forEach(it => {
+    const p = mapPlace(it.place, it.hall);
+    const c = p && p.hall === D.hall && D.cells[p.b + p.n];
+    if (!c || seen.has(p.b + p.n + p.ab)) return;
+    seen.add(p.b + p.n + p.ab);
+    const [x, y, w, h] = mapHalf(c, p.ab);
+    out.push(`<rect class="mg" x="${x + 0.06}" y="${y + 0.06}" width="${w - 0.12}" height="${h - 0.12}"/>`);
+  });
+  return out.join('');
+}
 function mapPaintKey(hall) { return `cm_paint_${String(S.day || '').charAt(0)}_${hall}`; }
 function mapPaintSvg(D) {
   const paint = ls.get(mapPaintKey(D.hall), {});
@@ -3057,7 +3072,7 @@ function renderMap() {
     <button class="mbtn" onclick="mapMenu()" aria-label="そのほかの操作">⋯</button></div>`;
   const zoom = `<div class="mapzoom"><button onclick="mapSetZoom(-1)" aria-label="縮小">－</button><button onclick="mapSetZoom(1)" aria-label="拡大">＋</button></div>`;
   const svg = `<div class="mapbox" id="mapbox">${zoom}<svg id="mapsvg" width="${W}" height="${H}" viewBox="0 0 ${D.w} ${D.h}">
-    ${mapBaseSvg(D)}<g id="mpPaint">${mapPaintSvg(D)}</g>${mapMode === 'route' ? mapRouteSvg(D, R, v) : ''}<g id="mpSel">${mapSelSvg()}</g></svg></div>`;
+    ${mapBaseSvg(D)}${mapMode === 'paint' ? mapGroupSvg(D) : ''}<g id="mpPaint">${mapPaintSvg(D)}</g>${mapMode === 'route' ? mapRouteSvg(D, R, v) : ''}<g id="mpSel">${mapSelSvg()}</g></svg></div>`;
   const side = `<div class="mapside" id="mapside">${mapSideList(D, R, v)}</div>`;
   const detail = `<div class="mapdetail" id="mapdetail">${mapDetailHtml()}</div>`;
   mapLast = { hall, R, v, missing };
@@ -3082,10 +3097,10 @@ function mapMenu() {
       <div class="note">ピンの色＝優先度（赤S・橙A・青B・灰なし）、黄色のふち＝シャッター。「優先度を先に」は、少し遠回りでも優先度の高い所を先に回ります。距離は目安です。当日はスタッフの指示と公式の配置図を優先してください。</div>`;
   } else {
     body = `<div class="grid"><button class="btn" onclick="closeSheet();mapPaintMine()">自分の担当を塗る</button><button class="btn" onclick="closeSheet();mapPaintClear()">色を全部消す</button></div>
-      <div class="note">右の一覧は、この日の買い物リストにあるこのホールのサークルと、色をぬったスペース。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。</div>`;
+      <div class="note">薄い灰色＝グループの買い物リスト（スプシ）にあるスペース。長押しで色を選ぶと、右の一覧に追加されます。右の一覧は自分が色をぬったスペースだけ。塗った内容はこの端末だけに、日ごと・ホールごとに保存されます。</div>`;
   }
   showSheet(`<h3>地図：${mapMode === 'route' ? '回る順番' : '白地図'}</h3>${body}
-    <div class="note">マスをタップ＝下に詳細、長押し＝色をぬる。2本指で拡大・縮小。a/b は番号が増える向きに a→b（お誕生日席は左右）。</div>`);
+    <div class="note">マスをタップ＝下に詳細、長押し＝色をぬる（一覧に追加）。2本指で拡大・縮小。a/b は番号が増える向きに a→b（お誕生日席は左右）。</div>`);
 }
 
 // 右の一覧の行。回る順番＝ルートの順。白地図＝買い物リストにあるこのホールのサークル＋色をぬったスペース
@@ -3105,35 +3120,26 @@ function mapSideEntries(D, R, v) {
     R.later.forEach(s => out.push({ b: s.c.b, n: s.c.n, ab: s.ab, label: s.label, color: '', no: '', name: s.items[0].circle, sub: '後回し', dim: true }));
     return out;
   }
+  // 白地図：自分が色をぬったスペースだけ（サークル名は買い物リストにあれば出す）
   const paint = ls.get(mapPaintKey(D.hall), {});
-  const map = {};
-  S.items.forEach(it => {
-    const p = mapPlace(it.place, it.hall);
-    if (!p || p.hall !== D.hall || !D.cells[p.b + p.n]) return;
-    const k = p.b + p.n + p.ab;
-    const e = map[k] = map[k] || { b: p.b, n: p.n, ab: p.ab, names: [] };
-    if (!e.names.includes(it.circle)) e.names.push(it.circle);
-  });
-  Object.keys(paint).forEach(k => {
-    const m = k.match(/^(.+?)(\d+)([ab]?)$/);
-    if (!m || !D.cells[m[1] + m[2]]) return;
-    const half = map[k] || (!m[3] && (map[k + 'a'] || map[k + 'b']));
-    if (!half) map[k] = { b: m[1], n: Number(m[2]), ab: m[3], names: [] };
-  });
   const order = Object.keys(D.blocks);
-  return Object.values(map)
-    .sort((a, b) => (order.indexOf(a.b) - order.indexOf(b.b)) || (a.n - b.n) || a.ab.localeCompare(b.ab))
-    .map(e => ({ b: e.b, n: e.n, ab: e.ab, label: mapLabel(D.hall, e.b, e.n, e.ab), color: paint[e.b + e.n + e.ab] || paint[e.b + e.n] || (e.ab ? '' : paint[e.b + e.n + 'a'] || paint[e.b + e.n + 'b']) || '', no: '', name: e.names.join('・'), sub: '' }));
+  return Object.keys(paint).map(k => {
+    const m = k.match(/^(.+?)(\d+)([ab]?)$/);
+    if (!m || !D.cells[m[1] + m[2]]) return null;
+    const n = Number(m[2]);
+    const names = mapItemsAt(D.hall, m[1], n, m[3]).map(it => it.circle).filter((x, i, a) => a.indexOf(x) === i);
+    return { b: m[1], n, ab: m[3], label: mapLabel(D.hall, m[1], n, m[3]), color: paint[k], no: '', name: names.join('・'), sub: '' };
+  }).filter(Boolean).sort((a, b) => (order.indexOf(a.b) - order.indexOf(b.b)) || (a.n - b.n) || a.ab.localeCompare(b.ab));
 }
 function mapSideList(D, R, v) {
   const list = mapSideEntries(D, R, v);
-  if (!list.length) return `<div class="mapside-empty">${mapMode === 'route' ? 'このホールに未完了の自分の担当はありません' : 'このホールに買い物リストのサークルはありません'}</div>`;
+  if (!list.length) return `<div class="mapside-empty">${mapMode === 'route' ? 'このホールに未完了の自分の担当はありません' : '色をぬったスペースはまだありません。灰色のマス（グループの買い物リスト）や好きなマスを長押しして、色を選ぶとここに出ます'}</div>`;
   return list.map(e => {
     const on = mapSel && mapSel.b === e.b && mapSel.n === e.n && (mapSel.ab || '') === (e.ab || '');
     return `<div class="msrow ${on ? 'on' : ''} ${e.dim ? 'dim' : ''}" data-k="${esc(e.b + e.n + e.ab)}" onclick="mapSelect('${esc(e.b)}',${e.n},'${e.ab}',true)">
       <span class="msbar" style="background:${e.color || 'transparent'}"></span>
       <div class="msbody"><div class="msl">${e.no ? `<b class="msno" style="background:${e.color}">${e.no}</b>` : ''}${esc(e.label.slice(1))}</div>
-      <div class="msn">${esc(e.name || '（リストになし）')}</div>${e.sub && e.sub.trim() ? `<div class="mss">${esc(e.sub)}</div>` : ''}</div></div>`;
+      <div class="msn">${esc(e.name || (mapMode === 'paint' ? '' : '（リストになし）'))}</div>${e.sub && e.sub.trim() ? `<div class="mss">${esc(e.sub)}</div>` : ''}</div></div>`;
   }).join('');
 }
 // そのスペース（a/b まで。ab が空ならマス全体）にある買い物リストの品物
@@ -3150,10 +3156,21 @@ function mapDetailHtml() {
   const head = `<div class="mdh">${col ? `<span class="mddot" style="background:${col}"></span>` : ''}<b>${esc(mapLabel(hall, b, n, ab))}</b>
     <button class="chip sm" onclick="mapOpenPaint()">🎨 色</button></div>`;
   if (!items.length) return head + '<div class="mdhint">このスペースは買い物リストにありません</div>';
-  return head + items.map(it => `<div class="mdi" onclick="openActions(${it.row})">
+  return head + items.map(it => `<div class="mdi" onclick="openActions(${it.row})">${mapCatBtn(it)}
       <div><b>${esc(it.circle)}</b> ${esc(it.place)}</div>
       <div class="mds">${esc(it.item)}${priceOf(it) != null ? ' ・ ' + yen(priceOf(it)) : ''}${prioOf(it) ? ' ・ 優先度' + esc(prioOf(it)) : ''}${it.type ? ' ・ ' + esc(it.type) : ''}</div>
       <div class="mds">担当 ${esc(owner(it) || 'なし')} ・ ${esc(it.status || '未')}${it.note ? ' ・ ' + esc(it.note) : ''}</div></div>`).join('');
+}
+// Webカタログで開く：スプシにカタログのリンクがあればそのページ、なければトップを開いてサークル名をコピー
+function mapCatBtn(it) {
+  const l = (it.links || []).find(x => isCatalog(x.url));
+  return l ? `<a class="chip sm mdcat" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Webカタログ</a>`
+    : `<button class="chip sm mdcat" onclick="event.stopPropagation();mapCatSearch(${it.row})">Webカタログで探す</button>`;
+}
+function mapCatSearch(row) {
+  const it = S.items.find(x => x.row === row); if (!it) return;
+  try { navigator.clipboard.writeText(it.circle); toast('サークル名をコピーしました。Webカタログの検索に貼ってください'); } catch (e) {}
+  window.open('https://webcatalog.circle.ms/', '_blank', 'noopener');
 }
 function mapSelSvg() {
   if (!mapSel) return '';
@@ -3317,7 +3334,9 @@ function mapPaintSheet() {
   const names = mapItemsAt(t.hall, t.b, t.n, mapPaintWhole ? '' : t.ab).map(it => it.circle).filter((x, i, a) => a.indexOf(x) === i);
   const lab = mapLabel(t.hall, t.b, t.n, mapPaintWhole ? '' : t.ab);
   closeSheet();
-  showSheet(`<h3>🎨 ${esc(lab)} の色</h3>${names.length ? `<div class="item">${esc(names.join('・'))}</div>` : ''}
+  const has = ls.get(mapPaintKey(t.hall), {});
+  const painted = has[t.b + t.n] || has[t.b + t.n + 'a'] || has[t.b + t.n + 'b'];
+  showSheet(`<h3>${painted ? '🎨 ' + esc(lab) + ' の色を変える' : '＋ ' + esc(lab) + ' を一覧に追加'}</h3><div class="note" style="margin-top:2px">色を選ぶと、右の一覧に出ます</div>${names.length ? `<div class="item">${esc(names.join('・'))}</div>` : ''}
     <div class="seg" style="margin-top:8px"><button class="${mapPaintWhole ? '' : 'on'}" onclick="mapPaintWhole=false;ls.set('cm_paintWhole',false);mapPaintSheet()">${esc(mapLabel(t.hall, t.b, t.n, t.ab))} だけ</button><button class="${mapPaintWhole ? 'on' : ''}" onclick="mapPaintWhole=true;ls.set('cm_paintWhole',true);mapPaintSheet()">マス全体（a・b）</button></div>
     <div class="mapcols">${MAP_PAINT_COLORS.map(c => `<button class="mapcol" style="background:${c}" onclick="mapPaintPick('${c}')" aria-label="色"></button>`).join('')}</div>
     <div class="grid"><button class="btn" onclick="mapPaintPick('')">色を消す</button><button class="btn" onclick="closeSheet()">やめる</button></div>`);
