@@ -2468,7 +2468,7 @@ function onCsvSheetEdit_(e) {
 // スプシの印刷を楽にするための機能。日別シートの内容だけから、人ごとのリストをPDFにしてドライブに保存する（アプリは使わない）
 // ・お品書きリスト（買う人用・前夜に）：その人が買う担当（移行先があれば移行先）。数＝依頼の合計。右端に欲しい人（名前×数）
 // ・依頼物リスト（受け取る人用・開会前に印刷）：その人が頼んだもの。頼んだ数・単価・金額・だれから受け取るか。受け取りのチェック欄
-// ・どちらも数が2個以上は白文字・黒塗り。人ごとに14行で改ページして、右上にページ番号（1/3）
+// ・どちらも数が2個以上は白文字・黒塗り。人ごとに、入るだけ詰めて改ページし、タイトルの横にページ番号（1/3）
 // 使い方：日・種類・人（空＝全員）を選んで「作る」にチェック。人ごとのPDFと、全員分を1つにしたPDFができる（同じ名前の古いPDFはゴミ箱へ）
 // 作り方：Googleドキュメントに表を作って PDF にし、ドキュメントはゴミ箱へ（HTML からの変換はセルの塗りつぶしが消えるので使わない）
 // 保存先：ドライブの「C109_リスト」フォルダ（スクリプトプロパティ LIST_FOLDER_ID。初回に自動で作る）。共有の設定は変えない
@@ -2575,8 +2575,21 @@ function printListData_(ss, day, mode) {
 function printYen_(n) { return n == null ? '' : '¥' + Number(n).toLocaleString('ja-JP'); }
 function printReqNames_(req) { return Object.keys(req).map(k => `${k}×${req[k]}`).join('、'); }
 
-// 1ページに入れる行の数（ページ番号「1/3」を自分で付けるため、行数で区切る）
-const PRINT_ROWS_PER_PAGE = 13;
+// 1ページに入れる行は、文字の長さから行の高さを見積もって、入るだけ詰める（ページ番号「1/3」を自分で数えるため）
+// 高さの単位は pt。A4横 595pt − 上下の余白 48pt。見積もりがずれても はみ出さないよう、少し余らせる
+const PRINT_PAGE_H = 547, PRINT_SAFE = 0.95;
+function printTextW_(s, size) {   // 文字の幅のおおよそ（全角＝文字の大きさ、半角＝その0.55倍）
+  let w = 0; for (const ch of String(s)) w += ch.charCodeAt(0) < 0x2000 ? size * 0.55 : size;
+  return w;
+}
+function printRowH_(cells, cols, header) {
+  let lines = 1;
+  cells.forEach((v, i) => {
+    const size = header ? 9 : (cols[i][4] === 'small' ? 9 : 10), inner = cols[i][1] - 6;
+    lines = Math.max(lines, Math.ceil(printTextW_(v == null ? '' : v, size) / inner) || 1);
+  });
+  return lines * (header ? 11 : 12.5) + 5;
+}
 // 列：名前・幅(pt)・寄せ（c＝中央、r＝右）・数の列（2個以上を黒塗り白文字）・小さい文字
 // A4横（842pt）から左右の余白を引いた 786pt に収める
 const PRINT_COLS = {
@@ -2611,9 +2624,19 @@ function printPersonPages_(day, mode, m, list) {
     sub = `${dayLabel}　${list.length}件　合計 ${printYen_(sum)}（単価×頼んだ数。価格が空の行は入っていません）`;
     foot = '単価は実際の価格（なければ予定の価格）。完売などで買えなかった分は、受け取るときに合計から引いてください';
   }
+  const cols = PRINT_COLS[mode];
+  const top = 20 + 14 + printRowH_(cols.map(c => c[0]), cols, true);   // タイトル・説明・見出しの行
+  const footH = foot ? 14 : 0, limit = PRINT_PAGE_H * PRINT_SAFE;
+  const hs = rows.map(r => printRowH_(r, cols, false));
   const chunks = [];
-  for (let i = 0; i < rows.length; i += PRINT_ROWS_PER_PAGE) chunks.push(rows.slice(i, i + PRINT_ROWS_PER_PAGE));
-  if (!chunks.length) chunks.push([]);
+  let cur = [], h = top;
+  rows.forEach((r, i) => {
+    if (cur.length && h + hs[i] > limit) { chunks.push(cur); cur = []; h = top; }
+    cur.push(r); h += hs[i];
+  });
+  // 最後のページに説明文が入らなければ、最後の行を次のページへ
+  if (footH && cur.length > 1 && h + footH > limit) { const last = cur.pop(); chunks.push(cur); cur = [last]; }
+  chunks.push(cur);
   return chunks.map((r, i) => ({ mode, title, pn: `${i + 1}/${chunks.length}`, sub: i === 0 ? sub : `${dayLabel}　（つづき）`,
     rows: r, foot: i === chunks.length - 1 ? foot : '' }));
 }
