@@ -304,11 +304,16 @@
   .msno { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; border-radius: 9px; color: #fff; font-size: 11px; padding: 0 3px; }
   .msn { font-size: 11px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
   .mss { font-size: 11px; color: var(--sub); }
-  .mapdetail { height: 112px; font-size: 13px; overflow-y: auto; margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+  .mapdetail { height: 128px; font-size: 13px; overflow-y: auto; margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
   .mdhint { color: var(--sub); font-size: 13px; padding: 6px 0; }
   .mdh { display: flex; align-items: center; gap: 8px; } .mdh .chip { margin-left: auto; min-height: 34px; padding: 3px 10px; }
   .mddot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
-  .mdi { border-top: 1px solid var(--line); padding: 5px 0; cursor: pointer; }
+  .mdi { border-top: 1px solid var(--line); padding: 5px 0; cursor: pointer; display: flex; gap: 8px; align-items: flex-start; }
+  .mdb { flex: 1; min-width: 0; }
+  .mdthumb { flex: none; width: 64px; height: 64px; border-radius: 6px; border: 1px solid var(--line); background: #fff; padding: 0; overflow: hidden; position: relative; cursor: zoom-in; }
+  .mdthumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .mdthumb span { position: absolute; right: 0; bottom: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 10px; padding: 0 3px; border-radius: 4px 0 0 0; }
+  .mdthumb.none { display: flex; align-items: center; justify-content: center; text-align: center; background: #d6d9df; color: #6b7280; font-size: 10px; font-weight: 700; line-height: 1.2; cursor: default; }
   .mds { font-size: 11px; color: var(--sub); }
   .mdcat { float: right; min-height: 32px !important; padding: 2px 10px; font-size: 12px; margin-left: 6px; text-decoration: none; color: var(--text); }
   .mapbox .ma { fill: #dde8f5; } .mapbox .mw { fill: #fff; } .mapbox .mb { fill: #9aa3b0; }
@@ -339,7 +344,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v58'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v59'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -3199,10 +3204,24 @@ function mapDetailHtml() {
   const head = `<div class="mdh">${col ? `<span class="mddot" style="background:${col}"></span>` : ''}<b>${esc(mapLabel(hall, b, n, ab))}</b>
     <button class="chip sm" onclick="mapOpenPaint()">🎨 色</button></div>`;
   if (!items.length) return head + '<div class="mdhint">このスペースは買い物リストにありません</div>';
-  return head + items.map(it => `<div class="mdi" onclick="openActions(${it.row})">${mapCatBtn(it)}
+  return head + items.map(it => `<div class="mdi" onclick="openActions(${it.row})">${mapOshiThumb(it)}<div class="mdb">${mapCatBtn(it)}
       <div><b>${esc(it.circle)}</b> ${esc(it.place)}</div>
       <div class="mds">${esc(it.item)}${priceOf(it) != null ? ' ・ ' + yen(priceOf(it)) : ''}${prioOf(it) ? ' ・ 優先度' + esc(prioOf(it)) : ''}${it.type ? ' ・ ' + esc(it.type) : ''}</div>
-      <div class="mds">担当 ${esc(owner(it) || 'なし')} ・ ${esc(it.status || '未')}${it.note ? ' ・ ' + esc(it.note) : ''}</div></div>`).join('');
+      <div class="mds">担当 ${esc(owner(it) || 'なし')} ・ ${esc(it.status || '未')}${it.note ? ' ・ ' + esc(it.note) : ''}</div></div></div>`).join('');
+}
+// 詳細のお品書き画像：押すと拡大（同じサークルの画像をまとめて表示）。なければ NO IMAGE
+function mapOshiThumb(it) {
+  const imgs = it.oshi || [];
+  if (!imgs.length) return '<div class="mdthumb none">NO<br>IMAGE</div>';
+  return `<button class="mdthumb" onclick="event.stopPropagation();mapOshiView(${it.row})" aria-label="お品書きを拡大"><img src="${esc(imgs[0])}" loading="lazy" alt="">${imgs.length > 1 ? `<span>${imgs.length}枚</span>` : ''}</button>`;
+}
+function mapOshiView(row) {
+  const it = S.items.find(x => x.row === row); if (!it) return;
+  const g = oshiGroups().find(x => x.key === it.place + '|' + it.circle); if (!g) return;
+  const v = document.createElement('div');
+  v.className = 'viewer vswipe';
+  v.innerHTML = `<button class="vclose" onclick="this.parentNode.remove()">✕ 閉じる</button><div class="vtrack">${oshiPanel(g)}</div>`;
+  document.body.appendChild(v);
 }
 // Webカタログで開く：スプシにカタログのリンクがあればそのページ、なければトップを開いてサークル名をコピー
 function mapCatBtn(it) {
