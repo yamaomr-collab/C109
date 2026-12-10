@@ -112,7 +112,10 @@ function printYen_(n) { return n == null ? '' : '¥' + Number(n).toLocaleString(
 // 1ページに入れる行の数（ページ番号「1/3」を自分で付けるため、行数で区切る）
 const PRINT_ROWS_PER_PAGE = 14;
 // 数が2個以上は白い文字・黒の塗りつぶしで目立たせる
-function printQty_(n) { return n >= 2 ? `<td class="c hl" bgcolor="#000000"><font color="#ffffff">${n}</font></td>` : `<td class="c b">${n || ''}</td>`; }
+function printQty_(n) {
+  return n >= 2 ? `<td class="c hl" bgcolor="#000000" style="background-color:#000000;color:#ffffff;font-weight:bold"><span style="color:#ffffff">${n}</span></td>`
+    : `<td class="c b">${n || ''}</td>`;
+}
 function printReqNames_(req) { return Object.keys(req).map(k => `${printEsc_(k)}×${req[k]}`).join('、'); }
 
 // 人ごとのページ（ページ番号付き）の配列を返す
@@ -127,11 +130,11 @@ function printPersonHtml_(day, mode, m, list) {
       if (amt != null) sum += amt;
       return `<tr><td class="ck">□</td><td class="nw">${printEsc_(it.place)}</td><td>${printEsc_(it.circle)}</td><td>${printEsc_(it.item)}</td>`
         + `<td class="r">${printYen_(it.price)}</td>${printQty_(n)}<td class="r">${printYen_(amt)}</td>`
-        + `<td class="c">${printEsc_(it.priority)}${it.type === 'シャッター' ? '<br><span class="s">シャッター</span>' : (it.type ? '<br>' + printEsc_(it.type) : '')}</td><td class="s">${printEsc_(it.note)}</td><td class="w"></td><td class="nm">${printReqNames_(it.req)}</td></tr>`;
+        + `<td class="nw">${printEsc_([it.priority, it.type].filter(Boolean).join(' '))}</td><td class="s">${printEsc_(it.note)}</td><td class="w"></td><td class="nm">${printReqNames_(it.req)}</td></tr>`;
     });
     head = `お品書きリスト　${printEsc_(m)}`;
     sub = `${printEsc_(dayLabel)}　${list.length}件　必要金額の目安 ${printYen_(sum)}（価格×数。価格が空の行は入っていません）`;
-    head = { title: head, cols: `<colgroup><col style="width:7mm"><col style="width:18mm"><col style="width:40mm"><col><col style="width:16mm"><col style="width:9mm"><col style="width:17mm"><col style="width:17mm"><col style="width:32mm"><col style="width:24mm"><col style="width:32mm"></colgroup>`,
+    head = { title: head, cols: `<colgroup><col style="width:7mm"><col style="width:18mm"><col style="width:40mm"><col><col style="width:16mm"><col style="width:9mm"><col style="width:17mm"><col style="width:25mm"><col style="width:28mm"><col style="width:24mm"><col style="width:32mm"></colgroup>`,
       th: '<th>済</th><th>配置</th><th>サークル名</th><th>頒布物</th><th>価格</th><th>数</th><th>金額</th><th>優先度</th><th>備考</th><th>実際の価格・メモ</th><th>欲しい人</th>' };
   } else {
     let sum = 0;
@@ -165,12 +168,12 @@ function printDocHtml_(pages) {
     table.hd { width: 100%; border-collapse: collapse; } table.hd td { border: none; padding: 0; vertical-align: bottom; }
     .pn { text-align: right; font-size: 11pt; font-weight: bold; white-space: nowrap; }
     table.lt { border-collapse: collapse; width: 100%; table-layout: fixed; }
-    table.lt th, table.lt td { border: 1px solid #555; padding: 1mm 1.2mm; vertical-align: top; word-break: break-all; overflow-wrap: anywhere; }
-    table.lt th { background: #e8e8e8; font-size: 8pt; white-space: nowrap; overflow: hidden; }
+    table.lt th, table.lt td { font-size: 10pt; border: 1px solid #555; padding: 1mm 1.2mm; vertical-align: top; word-break: break-all; overflow-wrap: anywhere; }
+    table.lt th { background: #e8e8e8; font-size: 9pt; white-space: nowrap; overflow: hidden; }
     tr { page-break-inside: avoid; }
     .c { text-align: center; } .r { text-align: right; white-space: nowrap; } .nw { white-space: nowrap; } .b { font-weight: bold; }
-    .hl { background: #000; color: #fff; font-weight: bold; font-size: 10.5pt; }
-    .ck { text-align: center; font-size: 12pt; } .s { font-size: 8pt; } .nm { font-size: 9pt; }
+    .hl { background: #000; color: #fff; font-weight: bold; }
+    .ck { text-align: center; font-size: 12pt; } .s { font-size: 9pt; } .nm { font-size: 9pt; }
     .pg + .pg { page-break-before: always; }
   </style></head><body>${pages.join('')}</body></html>`;
 }
