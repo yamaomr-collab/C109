@@ -17,7 +17,7 @@
  *   LIST_FOLDER_ID         … 「リスト印刷」で作るPDFの保存先フォルダ（初回に自動作成）
  */
 
-const SERVER_VERSION = '1.3'; // 表示用の版。やまの指示があるまで変えない（index.html の APP_VERSION と同じ値にする）
+const SERVER_VERSION = '1.4'; // 表示用の版。やまの指示があるまで変えない（index.html の APP_VERSION と同じ値にする）
 const PROP = PropertiesService.getScriptProperties();
 const LOG_SHEET = '当日ログ';
 const MEMBER_SHEET = '(幹)メンバー'; // 旧名「メンバー」や、名前に「メンバー」を含むシートも探す（memberSheet_）

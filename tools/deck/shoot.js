@@ -56,7 +56,7 @@ function state(isAdmin) {
       { at: ago(40), day: DAY, op: 'soldout', label: '東モ55a ゆうやけ通信 新刊', member: ME, text: '完売' },
     ],
     latest: MEMBERS.slice(0, 6).map((m, i) => ({ member: m, team: teams[m] || '', at: ago(5 + i * 7), place: ['東キ25b', '西ほ17a', '南t41b', '', '', '東ム27a'][i], hall: ['東123', '西', '南', '', '', '東7'][i], circle: '', left: 3 - (i % 3) })),
-    tzWarn: '', serverTime: new Date().toISOString(), serverVersion: '1.3', hash: 'h' + Date.now(),
+    tzWarn: '', serverTime: new Date().toISOString(), serverVersion: '1.4', hash: 'h' + Date.now(),
   };
 }
 function weather() {
