@@ -10,7 +10,7 @@ function reportSheet_(ss) {
   return sh;
 }
 
-// { 名前: { done: {at, eta}, arrived: {at} } }（あとの記録が優先。「取消」で消える）
+// { 名前: { done: {at, eta}, arrived: {at}, say: {at, text} } }（あとの記録が優先。「取消」で消える）
 function getReports_(ss, day) {
   const sh = ss.getSheetByName(REPORT_SHEET);
   const out = {};
@@ -24,6 +24,7 @@ function getReports_(ss, day) {
     else if (k === '取消') { delete o.done; delete o.arrived; }
     else if (MORNING_KINDS[k]) o[MORNING_KINDS[k]] = { at: iso_(r[4]) };
     else if (k === '朝の取消') { delete o.wake; delete o.leave; delete o.meet; }
+    else if (k === 'ひとこと') { const t = str_(r[6]); if (t) o.say = { at: iso_(r[4]), text: t }; else delete o.say; }
   });
   return out;
 }
@@ -31,7 +32,20 @@ function getReports_(ss, day) {
 // 当日朝の点呼（起床 → 出発 → 集合場所に到着）。アプリの一覧で見る。「出発」だけDiscordのチャンネルにも流す（やま 12/10）
 const MORNING_KINDS = { '起床': 'wake', '出発': 'leave', '集合場所に到着': 'meet' };
 
+// ひとこと（「休憩中」「応援ほしい」など、イマココに出す短い状態）。空で送ると消える。🆘 で始まるものだけチャンネルにも流す
+const SAY_MAX = 40;
+function setSay_(ss, member, op) {
+  const text = String(op.text || '').replace(/\s+/g, ' ').trim().slice(0, SAY_MAX);
+  const at = new Date(op.at || Date.now());
+  const sh = reportSheet_(ss);
+  if (!str_(sh.getRange(1, 7).getValue())) sh.getRange(1, 7).setValue(REPORT_HEADER[6]).setFontWeight('bold').setBackground('#ead1dc'); // 前からあるシートに見出しを足す
+  sh.appendRow([op.day, member, 'ひとこと', '', at, '', text]);
+  if (/^🆘/.test(text)) return [{ kind: 'channel', text: `${text}（${member}・${Utilities.formatDate(at, 'Asia/Tokyo', 'HH:mm')}）` }];
+  return [];
+}
+
 function setReport_(ss, member, op) {
+  if (op.kind === 'say') return setSay_(ss, member, op);
   const kind = { done: '買い物完了', arrived: '到着', reset: '取消', wake: '起床', leave: '出発', meet: '集合場所に到着', mreset: '朝の取消' }[op.kind];
   if (!kind) throw new Error('報告の種類が不正です');
   if (MORNING_KINDS[kind] || kind === '朝の取消') {

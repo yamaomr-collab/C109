@@ -42,7 +42,7 @@ const WALLET_HEADER = ['日時', '日', '区分', '摘要', '金額', '記録者
 const BANKTX_SHEET = '銀行授受';   // 精算の支払い・受け取りの記録（双方の確認＋証拠画像）
 const BANKTX_HEADER = ['ID', '日時', '日', '名前', '区分', '金額', '方法', '記録者', '証拠(ファイルID)', 'メモ', '確認者', '確認時刻', '状態'];
 const REPORT_SHEET = '戻り報告';  // 買い物完了（戻り予定）・受け渡し所に到着 の報告
-const REPORT_HEADER = ['日', '名前', '種類', '戻り予定', '時刻', '通知先'];
+const REPORT_HEADER = ['日', '名前', '種類', '戻り予定', '時刻', '通知先', 'ひとこと'];
 // 通行証＝誰のチケットで入るか（例：やま①・やま②）。メンバー表の「○日目通行証」の値が受付の初期値・候補になる。
 // ここは、それ以外にいつも候補に出すもの（スタッフは各自で入場）
 const PASS_TYPES = ['スタッフ（各自）'];
@@ -786,10 +786,10 @@ function recentLog_(ss, n) {
   }));
 }
 
-// みんなの「最後に買ったサークル」（完了・一部・完売・買わない）
+// みんなの「最後に買ったサークル」（完了・一部・完売・買わない・フォローの買い足し／終了）
 // 当日ログが数千行になっても毎回の同期で読み直さないよう、日ごとの索引（スクリプトのプロパティ）を使う。
 // 索引は操作を記録するたび（applyOps_）に更新。索引がないとき（GAS更新直後など）だけ、ログを後ろから読んで作り直す
-const LATEST_OPS = ['done', 'partial', 'soldout', 'skip'];
+const LATEST_OPS = ['done', 'partial', 'soldout', 'skip', 'followbuy', 'followend'];
 
 // スプシを切り替えたとき（試作→本番）に前の索引を使わないよう、スプシのIDも鍵に入れる
 const latestKey_ = day => 'LATEST|' + (PROP.getProperty('SPREADSHEET_ID') || '') + '|' + day;
@@ -1042,7 +1042,7 @@ function applyOne_(ss, ctxs, logSh, member, op) {
   const toRequesters = text => requesters.forEach(m => notices.push({ kind: 'dm', to: m, text }));
 
   // 競合の検出：自分が操作したあとに、別の人がこの行の状況を変えていたら止める（force で上書き）
-  const STATUS_OPS = ['start', 'done', 'partial', 'soldout', 'change', 'later', 'skip', 'transfer', 'reset', 'alloc'];
+  const STATUS_OPS = ['start', 'done', 'partial', 'soldout', 'change', 'later', 'skip', 'transfer', 'reset', 'alloc'].concat(FOLLOW_OPS);
   const lastAt = F.updAt != null ? v[F.updAt] : null, lastBy = F.updBy != null ? str_(v[F.updBy]) : '';
   if (!op.force && STATUS_OPS.indexOf(op.type) >= 0 && lastAt instanceof Date && op.at &&
       lastBy && lastBy !== member && lastAt.getTime() > new Date(op.at).getTime() + 1000) {
@@ -1091,8 +1091,11 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
       set.alloc = checkAlloc(op.alloc, set.qty);
       finish();
-      logText = `一部購入 ${set.qty}/${total}点` + (set.alloc ? `（内訳 ${allocText(set.alloc)}）` : '（内訳は未定）');
-      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '→ 分け方を決めてください') });
+      if (op.follow && set.qty < total) set.memo = followMemo_(FOLLOW_OPEN, v[F.memo]);
+      else if (followState_(v[F.memo])) set.memo = followMemo_('', v[F.memo]);
+      logText = `一部購入 ${set.qty}/${total}点` + (set.alloc ? `（内訳 ${allocText(set.alloc)}）` : '（内訳は未定）') + (set.memo ? '・残りをフォロー募集' : '');
+      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '→ 分け方を決めてください')
+        + (set.memo ? `\n🙋 残り${total - set.qty}点をフォロー募集中（限数など。アプリの「フォロー募集」から「私が行く」）` : '') });
       toRequesters(`⚠️ 依頼した ${label} は ${set.qty}/${total}点しか買えませんでした（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '。分け方はあとで相談します'));
       break;
     case 'alloc': {
@@ -1156,9 +1159,20 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       set.memo = String(op.memo || '');
       logText = 'メモ: ' + set.memo;
       break;
+    case 'followopen': case 'follow': case 'unfollow': case 'followbuy': case 'followend': {
+      const r = applyFollow_(op, v, F, member, total, label, at);
+      Object.assign(set, r.set);
+      if (op.type === 'followbuy') { set.done = at; wait = prevDoneMinutes_(logSh, member, op.day, at); }
+      logText = r.logText;
+      r.notices.forEach(n => notices.push(n));
+      if (r.toRequesters) toRequesters(r.toRequesters);
+      break;
+    }
     default:
       throw new Error('不明な操作: ' + op.type);
   }
+  // 「一部」でなくなったら、フォローの印は外す（スプシで見て紛らわしくないように）
+  if (set.status && set.status !== '一部' && set.memo == null && followState_(v[F.memo])) set.memo = followMemo_('', v[F.memo]);
   set.updBy = member;
   set.updAt = new Date();
   writeResult_(ctx, row, v, set);
@@ -1172,7 +1186,7 @@ function prevDoneMinutes_(logSh, member, day, at) {
   const rows = logSh.getRange(start, 1, last - start + 1, 6).getValues();
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i];
-    if (r[5] === member && r[1] === day && ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0 && r[0] instanceof Date) {
+    if (r[5] === member && r[1] === day && LATEST_OPS.indexOf(r[3]) >= 0 && r[0] instanceof Date) {
       return Math.round((at - r[0]) / 60000);
     }
   }
@@ -1180,6 +1194,81 @@ function prevDoneMinutes_(logSh, member, day, at) {
   const e = (readLatest_(day) || {})[member];
   if (e && e.at) { const t = new Date(e.at); if (t < at) return Math.round((at - t) / 60000); }
   return null;
+}
+
+/* ----- フォロー（限数などで「一部だけ」になった残りを、別の人が買い足しに行く） -----
+ * スプシだけでも分かるように、印は「メモ」列の先頭に書く（状況は「一部」のまま。購入数・内訳の意味も変えない＝精算はそのまま）
+ *   【フォロー募集】…残りを買いに行ける人を探している
+ *   【フォロー中:名前】…その人が買いに向かっている
+ * 買い足せたら購入数を増やし、依頼数に届いたら「購入済」にする（印は消える）
+ */
+const FOLLOW_OPS = ['followopen', 'follow', 'unfollow', 'followbuy', 'followend'];
+const FOLLOW_OPEN = '【フォロー募集】';
+const FOLLOW_RE = /^【フォロー(募集|中[:：]([^】]*))】\s*/;
+
+function followState_(memo) {
+  const m = String(memo || '').match(FOLLOW_RE);
+  if (!m) return null;
+  return { open: m[1] === '募集', by: m[2] ? m[2].trim() : '' };
+}
+// 印を付け替える（mark が空なら印を外す）。ほかのメモはそのまま残す
+function followMemo_(mark, memo) {
+  const rest = String(memo || '').replace(FOLLOW_RE, '').trim();
+  return (mark || '') + rest;
+}
+
+function applyFollow_(op, v, F, member, total, label, at) {
+  const status = str_(v[F.status]);
+  const qty = num_(v[F.qty]) || 0;
+  const memo = str_(v[F.memo]);
+  const fs = followState_(memo);
+  const remain = Math.max(0, (total || 0) - qty);
+  const set = {}, notices = [];
+  let logText = '', toRequesters = '';
+  if (status !== '一部') throw new Error('フォローできるのは「一部」の行だけです（今は「' + (status || '未') + '」）: ' + label);
+  switch (op.type) {
+    case 'followopen':
+      if (!remain) throw new Error('残りがありません: ' + label);
+      set.memo = followMemo_(FOLLOW_OPEN, memo);
+      logText = `フォロー募集（残り${remain}点）`;
+      notices.push({ kind: 'channel', text: `🙋 フォロー募集 ${label} 残り${remain}点（${member}）\n限数などで買えなかった分です。行ける人はアプリの「フォロー募集」から「私が行く」` });
+      break;
+    case 'follow':
+      if (!fs) throw new Error('フォロー募集が終わっています: ' + label);
+      if (fs.by && fs.by !== member) throw new Error(`すでに ${fs.by} さんが向かっています: ${label}`);
+      set.memo = followMemo_(`【フォロー中:${member}】`, memo);
+      logText = `フォローに行く（残り${remain}点）`;
+      notices.push({ kind: 'channel', text: `🏃 ${member} さんが ${label} の残り${remain}点を買いに行きます（フォロー）` });
+      break;
+    case 'unfollow':
+      if (!fs || !fs.by) throw new Error('フォロー中ではありません: ' + label);
+      set.memo = followMemo_(FOLLOW_OPEN, memo);
+      logText = `フォローをやめる（${fs.by}）`;
+      notices.push({ kind: 'channel', text: `↩️ ${label} のフォローに行けなくなりました（${member}）。残り${remain}点をまた募集します` });
+      break;
+    case 'followbuy': {
+      const add = Math.floor(Number(op.add) || 0);
+      if (add <= 0) throw new Error('買い足せた数を入れてください');
+      if (add > remain) throw new Error(`残り（${remain}点）より多い数です`);
+      const nq = qty + add;
+      set.qty = nq;
+      if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
+      if (nq >= total) { set.status = '購入済'; set.alloc = ''; set.memo = followMemo_('', memo); }
+      else set.memo = followMemo_(FOLLOW_OPEN, memo); // まだ残りがあれば、また募集
+      logText = `フォローで買い足し +${add}点（計 ${nq}/${total}点）`;
+      const tail = nq >= total ? '→ 全部そろいました' : `→ まだ残り${total - nq}点（引き続き募集）`;
+      notices.push({ kind: 'channel', text: `🙋 フォロー ${label} を ${member} さんが ${add}点買い足し（計 ${nq}/${total}点）${tail}` });
+      toRequesters = `🙋 依頼した ${label} を ${member} さんが ${add}点買い足しました（計 ${nq}/${total}点）${tail}`;
+      break;
+    }
+    case 'followend':
+      set.memo = followMemo_('', memo) + (op.memo ? `（フォロー終了：${op.memo}）` : '（フォロー終了）');
+      logText = 'フォロー終了' + (op.memo ? `（${op.memo}）` : '');
+      notices.push({ kind: 'channel', text: `🛑 ${label} のフォローを終了しました（${member}${op.memo ? '：' + op.memo : ''}）。残り${remain}点は買えません` });
+      toRequesters = `🛑 依頼した ${label} は、これ以上買い足せませんでした（計 ${qty}/${total}点。${member}${op.memo ? '：' + op.memo : ''}）`;
+      break;
+  }
+  return { set, notices, logText, toRequesters };
 }
 /* ========== Webアプリ：受け渡し・シャッター抽出・欲しい！リクエスト ========== */
 
@@ -1829,7 +1918,7 @@ function reportSheet_(ss) {
   return sh;
 }
 
-// { 名前: { done: {at, eta}, arrived: {at} } }（あとの記録が優先。「取消」で消える）
+// { 名前: { done: {at, eta}, arrived: {at}, say: {at, text} } }（あとの記録が優先。「取消」で消える）
 function getReports_(ss, day) {
   const sh = ss.getSheetByName(REPORT_SHEET);
   const out = {};
@@ -1843,6 +1932,7 @@ function getReports_(ss, day) {
     else if (k === '取消') { delete o.done; delete o.arrived; }
     else if (MORNING_KINDS[k]) o[MORNING_KINDS[k]] = { at: iso_(r[4]) };
     else if (k === '朝の取消') { delete o.wake; delete o.leave; delete o.meet; }
+    else if (k === 'ひとこと') { const t = str_(r[6]); if (t) o.say = { at: iso_(r[4]), text: t }; else delete o.say; }
   });
   return out;
 }
@@ -1850,7 +1940,20 @@ function getReports_(ss, day) {
 // 当日朝の点呼（起床 → 出発 → 集合場所に到着）。アプリの一覧で見る。「出発」だけDiscordのチャンネルにも流す（やま 12/10）
 const MORNING_KINDS = { '起床': 'wake', '出発': 'leave', '集合場所に到着': 'meet' };
 
+// ひとこと（「休憩中」「応援ほしい」など、イマココに出す短い状態）。空で送ると消える。🆘 で始まるものだけチャンネルにも流す
+const SAY_MAX = 40;
+function setSay_(ss, member, op) {
+  const text = String(op.text || '').replace(/\s+/g, ' ').trim().slice(0, SAY_MAX);
+  const at = new Date(op.at || Date.now());
+  const sh = reportSheet_(ss);
+  if (!str_(sh.getRange(1, 7).getValue())) sh.getRange(1, 7).setValue(REPORT_HEADER[6]).setFontWeight('bold').setBackground('#ead1dc'); // 前からあるシートに見出しを足す
+  sh.appendRow([op.day, member, 'ひとこと', '', at, '', text]);
+  if (/^🆘/.test(text)) return [{ kind: 'channel', text: `${text}（${member}・${Utilities.formatDate(at, 'Asia/Tokyo', 'HH:mm')}）` }];
+  return [];
+}
+
 function setReport_(ss, member, op) {
+  if (op.kind === 'say') return setSay_(ss, member, op);
   const kind = { done: '買い物完了', arrived: '到着', reset: '取消', wake: '起床', leave: '出発', meet: '集合場所に到着', mreset: '朝の取消' }[op.kind];
   if (!kind) throw new Error('報告の種類が不正です');
   if (MORNING_KINDS[kind] || kind === '朝の取消') {
@@ -3240,6 +3343,7 @@ const DEFAULT_GUIDES = [
 | --- | --- | --- |
 | 購入完了 | 予定どおり買えた | なし |
 | 一部だけ買えた | 数の制限で、予定より少なくしか買えなかった | Discord＋依頼した人にDM |
+| （一部だけ のとき）残りをフォロー募集 | 限数（1人○部まで）で、別の人が並べば残りも買える | Discord（「私が行く」を押した人が買い足す） |
 | 完売 | 売り切れていた | Discord＋依頼した人にDM |
 | 変更あり（相談） | 値段や中身が違うなど、相談したい | Discord＋依頼した人にDM |
 | 後回し | 列が長いなどで後でまた来る | なし |
@@ -3248,7 +3352,9 @@ const DEFAULT_GUIDES = [
 
 ### 6-4. 担当分が早く終わったら
 - Discordで「終わりました」と報告してください
-- アプリの「みんな」タブで、各メンバーが最後に買った場所と残りの件数がわかります。残りが多い人の手伝いに行けるととても助かります
+- アプリの「イマココ」タブで、各メンバーが最後に買った場所・いま並んでいる列・残りの件数がわかります。残りが多い人の手伝いに行けるととても助かります
+- 「自分」「全体」の上に **🙋 フォロー募集** が出ていたら、限数で買えなかった残りです。近くにいたら「私が行く」を押して買い足してください
+- イマココの「ひとこと」で「🙌 手が空いています」を出しておくと、ほかの人が頼みやすくなります（「🆘 応援ほしい」はDiscordにも流れます）
 
 ### 6-5. 困ったときは
 - まずはこの「案内」の「トラブル発生時のマニュアル」を見てください

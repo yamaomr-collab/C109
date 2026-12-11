@@ -88,10 +88,10 @@ function recentLog_(ss, n) {
   }));
 }
 
-// みんなの「最後に買ったサークル」（完了・一部・完売・買わない）
+// みんなの「最後に買ったサークル」（完了・一部・完売・買わない・フォローの買い足し／終了）
 // 当日ログが数千行になっても毎回の同期で読み直さないよう、日ごとの索引（スクリプトのプロパティ）を使う。
 // 索引は操作を記録するたび（applyOps_）に更新。索引がないとき（GAS更新直後など）だけ、ログを後ろから読んで作り直す
-const LATEST_OPS = ['done', 'partial', 'soldout', 'skip'];
+const LATEST_OPS = ['done', 'partial', 'soldout', 'skip', 'followbuy', 'followend'];
 
 // スプシを切り替えたとき（試作→本番）に前の索引を使わないよう、スプシのIDも鍵に入れる
 const latestKey_ = day => 'LATEST|' + (PROP.getProperty('SPREADSHEET_ID') || '') + '|' + day;

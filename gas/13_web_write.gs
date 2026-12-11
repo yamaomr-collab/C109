@@ -161,7 +161,7 @@ function applyOne_(ss, ctxs, logSh, member, op) {
   const toRequesters = text => requesters.forEach(m => notices.push({ kind: 'dm', to: m, text }));
 
   // 競合の検出：自分が操作したあとに、別の人がこの行の状況を変えていたら止める（force で上書き）
-  const STATUS_OPS = ['start', 'done', 'partial', 'soldout', 'change', 'later', 'skip', 'transfer', 'reset', 'alloc'];
+  const STATUS_OPS = ['start', 'done', 'partial', 'soldout', 'change', 'later', 'skip', 'transfer', 'reset', 'alloc'].concat(FOLLOW_OPS);
   const lastAt = F.updAt != null ? v[F.updAt] : null, lastBy = F.updBy != null ? str_(v[F.updBy]) : '';
   if (!op.force && STATUS_OPS.indexOf(op.type) >= 0 && lastAt instanceof Date && op.at &&
       lastBy && lastBy !== member && lastAt.getTime() > new Date(op.at).getTime() + 1000) {
@@ -210,8 +210,11 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
       set.alloc = checkAlloc(op.alloc, set.qty);
       finish();
-      logText = `一部購入 ${set.qty}/${total}点` + (set.alloc ? `（内訳 ${allocText(set.alloc)}）` : '（内訳は未定）');
-      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '→ 分け方を決めてください') });
+      if (op.follow && set.qty < total) set.memo = followMemo_(FOLLOW_OPEN, v[F.memo]);
+      else if (followState_(v[F.memo])) set.memo = followMemo_('', v[F.memo]);
+      logText = `一部購入 ${set.qty}/${total}点` + (set.alloc ? `（内訳 ${allocText(set.alloc)}）` : '（内訳は未定）') + (set.memo ? '・残りをフォロー募集' : '');
+      notices.push({ kind: 'channel', text: `⚠️ 一部購入 ${label} ${set.qty}/${total}点（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '→ 分け方を決めてください')
+        + (set.memo ? `\n🙋 残り${total - set.qty}点をフォロー募集中（限数など。アプリの「フォロー募集」から「私が行く」）` : '') });
       toRequesters(`⚠️ 依頼した ${label} は ${set.qty}/${total}点しか買えませんでした（${member}）` + (set.alloc ? `\n内訳：${allocText(set.alloc)}` : '。分け方はあとで相談します'));
       break;
     case 'alloc': {
@@ -275,9 +278,20 @@ function applyOne_(ss, ctxs, logSh, member, op) {
       set.memo = String(op.memo || '');
       logText = 'メモ: ' + set.memo;
       break;
+    case 'followopen': case 'follow': case 'unfollow': case 'followbuy': case 'followend': {
+      const r = applyFollow_(op, v, F, member, total, label, at);
+      Object.assign(set, r.set);
+      if (op.type === 'followbuy') { set.done = at; wait = prevDoneMinutes_(logSh, member, op.day, at); }
+      logText = r.logText;
+      r.notices.forEach(n => notices.push(n));
+      if (r.toRequesters) toRequesters(r.toRequesters);
+      break;
+    }
     default:
       throw new Error('不明な操作: ' + op.type);
   }
+  // 「一部」でなくなったら、フォローの印は外す（スプシで見て紛らわしくないように）
+  if (set.status && set.status !== '一部' && set.memo == null && followState_(v[F.memo])) set.memo = followMemo_('', v[F.memo]);
   set.updBy = member;
   set.updAt = new Date();
   writeResult_(ctx, row, v, set);
@@ -291,7 +305,7 @@ function prevDoneMinutes_(logSh, member, day, at) {
   const rows = logSh.getRange(start, 1, last - start + 1, 6).getValues();
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i];
-    if (r[5] === member && r[1] === day && ['done', 'partial', 'soldout', 'skip'].indexOf(r[3]) >= 0 && r[0] instanceof Date) {
+    if (r[5] === member && r[1] === day && LATEST_OPS.indexOf(r[3]) >= 0 && r[0] instanceof Date) {
       return Math.round((at - r[0]) / 60000);
     }
   }
@@ -299,4 +313,79 @@ function prevDoneMinutes_(logSh, member, day, at) {
   const e = (readLatest_(day) || {})[member];
   if (e && e.at) { const t = new Date(e.at); if (t < at) return Math.round((at - t) / 60000); }
   return null;
+}
+
+/* ----- フォロー（限数などで「一部だけ」になった残りを、別の人が買い足しに行く） -----
+ * スプシだけでも分かるように、印は「メモ」列の先頭に書く（状況は「一部」のまま。購入数・内訳の意味も変えない＝精算はそのまま）
+ *   【フォロー募集】…残りを買いに行ける人を探している
+ *   【フォロー中:名前】…その人が買いに向かっている
+ * 買い足せたら購入数を増やし、依頼数に届いたら「購入済」にする（印は消える）
+ */
+const FOLLOW_OPS = ['followopen', 'follow', 'unfollow', 'followbuy', 'followend'];
+const FOLLOW_OPEN = '【フォロー募集】';
+const FOLLOW_RE = /^【フォロー(募集|中[:：]([^】]*))】\s*/;
+
+function followState_(memo) {
+  const m = String(memo || '').match(FOLLOW_RE);
+  if (!m) return null;
+  return { open: m[1] === '募集', by: m[2] ? m[2].trim() : '' };
+}
+// 印を付け替える（mark が空なら印を外す）。ほかのメモはそのまま残す
+function followMemo_(mark, memo) {
+  const rest = String(memo || '').replace(FOLLOW_RE, '').trim();
+  return (mark || '') + rest;
+}
+
+function applyFollow_(op, v, F, member, total, label, at) {
+  const status = str_(v[F.status]);
+  const qty = num_(v[F.qty]) || 0;
+  const memo = str_(v[F.memo]);
+  const fs = followState_(memo);
+  const remain = Math.max(0, (total || 0) - qty);
+  const set = {}, notices = [];
+  let logText = '', toRequesters = '';
+  if (status !== '一部') throw new Error('フォローできるのは「一部」の行だけです（今は「' + (status || '未') + '」）: ' + label);
+  switch (op.type) {
+    case 'followopen':
+      if (!remain) throw new Error('残りがありません: ' + label);
+      set.memo = followMemo_(FOLLOW_OPEN, memo);
+      logText = `フォロー募集（残り${remain}点）`;
+      notices.push({ kind: 'channel', text: `🙋 フォロー募集 ${label} 残り${remain}点（${member}）\n限数などで買えなかった分です。行ける人はアプリの「フォロー募集」から「私が行く」` });
+      break;
+    case 'follow':
+      if (!fs) throw new Error('フォロー募集が終わっています: ' + label);
+      if (fs.by && fs.by !== member) throw new Error(`すでに ${fs.by} さんが向かっています: ${label}`);
+      set.memo = followMemo_(`【フォロー中:${member}】`, memo);
+      logText = `フォローに行く（残り${remain}点）`;
+      notices.push({ kind: 'channel', text: `🏃 ${member} さんが ${label} の残り${remain}点を買いに行きます（フォロー）` });
+      break;
+    case 'unfollow':
+      if (!fs || !fs.by) throw new Error('フォロー中ではありません: ' + label);
+      set.memo = followMemo_(FOLLOW_OPEN, memo);
+      logText = `フォローをやめる（${fs.by}）`;
+      notices.push({ kind: 'channel', text: `↩️ ${label} のフォローに行けなくなりました（${member}）。残り${remain}点をまた募集します` });
+      break;
+    case 'followbuy': {
+      const add = Math.floor(Number(op.add) || 0);
+      if (add <= 0) throw new Error('買い足せた数を入れてください');
+      if (add > remain) throw new Error(`残り（${remain}点）より多い数です`);
+      const nq = qty + add;
+      set.qty = nq;
+      if (op.price != null && op.price !== '') set.actualPrice = Number(op.price);
+      if (nq >= total) { set.status = '購入済'; set.alloc = ''; set.memo = followMemo_('', memo); }
+      else set.memo = followMemo_(FOLLOW_OPEN, memo); // まだ残りがあれば、また募集
+      logText = `フォローで買い足し +${add}点（計 ${nq}/${total}点）`;
+      const tail = nq >= total ? '→ 全部そろいました' : `→ まだ残り${total - nq}点（引き続き募集）`;
+      notices.push({ kind: 'channel', text: `🙋 フォロー ${label} を ${member} さんが ${add}点買い足し（計 ${nq}/${total}点）${tail}` });
+      toRequesters = `🙋 依頼した ${label} を ${member} さんが ${add}点買い足しました（計 ${nq}/${total}点）${tail}`;
+      break;
+    }
+    case 'followend':
+      set.memo = followMemo_('', memo) + (op.memo ? `（フォロー終了：${op.memo}）` : '（フォロー終了）');
+      logText = 'フォロー終了' + (op.memo ? `（${op.memo}）` : '');
+      notices.push({ kind: 'channel', text: `🛑 ${label} のフォローを終了しました（${member}${op.memo ? '：' + op.memo : ''}）。残り${remain}点は買えません` });
+      toRequesters = `🛑 依頼した ${label} は、これ以上買い足せませんでした（計 ${qty}/${total}点。${member}${op.memo ? '：' + op.memo : ''}）`;
+      break;
+  }
+  return { set, notices, logText, toRequesters };
 }

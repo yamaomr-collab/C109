@@ -70,6 +70,12 @@
   .ho .hi.done .chk { background: var(--ok); border-color: var(--ok); color: #fff; }
   .ho .hi .n { margin-left: auto; font-weight: 800; white-space: nowrap; }
   .warnline { color: var(--warn); font-size: 12px; }
+  .hallbar { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 8px; padding-bottom: 2px; }
+  .hallbar .chip { flex: none; }
+  .hallbar .hn { opacity: .7; font-size: 11px; margin-left: 2px; }
+  .unasg { display: block; width: 100%; text-align: left; margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--warn); background: transparent; color: var(--warn); font-size: 13px; font-weight: 700; }
+  .unasg.on { background: var(--warn); color: #000; }
+  .fol { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); font-size: 14px; cursor: pointer; }
   .tag.crowd { background: #5a2a1a; color: #ffc4a8; }
   .crowd { margin-top: 8px; background: #2c1c16; border: 1px solid #5a2a1a; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #ffd9c7; }
   .crowd div { margin-top: 4px; } .crowd .clabel { display: inline-block; min-width: 54px; color: #ff9f7a; font-weight: 700; margin-right: 6px; }
@@ -140,6 +146,10 @@
   .person { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
   .person .ago { min-width: 64px; text-align: center; font-weight: 700; }
   .person .ago small { display: block; font-weight: 400; color: var(--sub); font-size: 11px; }
+  .person .say { margin: 3px 0; font-size: 14px; color: var(--text); }
+  .person .say.sos { color: var(--ng); font-weight: 700; }
+  .person .queue { color: var(--accent); font-weight: 700; }
+  .sayrow { display: flex; flex-wrap: wrap; gap: 6px; }
   .person .ago.fresh { color: var(--ok); } .person .ago.stale { color: var(--warn); } .person .ago.none { color: var(--sub); }
   .grouphead { font-size: 13px; color: var(--sub); margin: 14px 2px 6px; font-weight: 700; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
@@ -227,6 +237,12 @@
   .act .qp label { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub); white-space: nowrap; }
   .act .qp input, .act .qp select { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
   .act .abtn { gap: 6px; margin-top: 8px; }
+  .act .qp .stp { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 20px; font-weight: 700; }
+  .act .qp input.qn { text-align: center; }
+  .folbox { margin-top: 10px; padding: 10px; border: 1px solid var(--warn); border-radius: 10px; }
+  .folchk { display: block; margin: 8px 0; padding: 10px; border: 1px solid var(--warn); border-radius: 10px; font-size: 14px; line-height: 1.5; }
+  .folchk input { width: 20px; height: 20px; vertical-align: middle; margin-right: 4px; }
+  .folbox h4 { margin: 0 0 4px; font-size: 14px; color: var(--warn); }
   .act .abtn .btn { padding: 10px 4px; font-size: 14px; }
   .note { color: var(--sub); font-size: 13px; margin-top: 16px; line-height: 1.6; word-break: break-all; }
   /* ===== 見た目の設定：明るいテーマ ===== */
@@ -344,7 +360,7 @@
 <script>
 /* ===== 設定 ===== */
 const APP_VERSION = '1.4'; // 表示用の版。やまの指示があるまで変えない（Code.gs の SERVER_VERSION と同じ値にする）
-const BUILD = 'comike-proto-v60'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
+const BUILD = 'comike-proto-v61'; // sw.js の CACHE と同じ値（更新ボタンで新しい画面があるか確認するのに使う）
 const CONFIG = {
   GAS_URL: 'https://script.google.com/macros/s/AKfycbzKri99m0_Lw5VTlDav8qQos3EDxVW2jWcZVZIgu0QFw49iiO-tRO0jsiBbb-04-YW-BQ/exec',
   DISCORD_CLIENT_ID: '1579736755324715100',
@@ -373,6 +389,8 @@ let oshiScope = ls.get('cm_oshiScope', 'all'); // all | mine（自分の担当�
 let guideOpen = null; // 開いている案内のタイトル
 let guideEdit = null; // 編集中の案内 {origTitle, title, icon, audience, order, body, baseUpdatedAt, tab}
 let onlyOpen = true;
+let hallF = ls.get('cm_hallF', 'all'); // 自分・チーム・全体をホールで絞る（いまいるホールだけ見る）
+let unassignedOnly = false; // 全体：担当未定だけ
 let selectMode = false, selected = new Set();
 let sortMode = false;
 let lastSync = null, syncErr = false, serverErr = '', flushing = false, notRegistered = null;
@@ -577,6 +595,7 @@ function applyLocal(op) {
     else if (op.kind === 'reset') { delete o.done; delete o.arrived; }
     else if (op.kind === 'mreset') { delete o.wake; delete o.leave; delete o.meet; }
     else if (['wake', 'leave', 'meet'].includes(op.kind)) o[op.kind] = { at: op.at };
+    else if (op.kind === 'say') { if (op.text) o.say = { at: op.at, text: op.text }; else delete o.say; }
     return;
   }
   if (op.type === 'handover') { S.handover = S.handover || {}; const k = (op.iid || op.row) + '|' + op.to; if (op.done) S.handover[k] = { at: op.at }; else { delete S.handover[k]; delete S.handover[op.row + '|' + op.to]; } return; }
@@ -587,7 +606,17 @@ function applyLocal(op) {
     case 'done': it.alloc = null; it.status = '購入済'; it.qty = op.qty != null && op.qty !== '' ? Number(op.qty) : it.total; it.done = op.at;
       if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
     case 'partial': it.status = '一部'; it.qty = Number(op.qty); it.done = op.at; it.alloc = cleanAlloc(op.alloc);
+      it.memo = op.follow && it.qty < (it.total || 0) ? followMemo('【フォロー募集】', it.memo) : followMemo('', it.memo);
       if (op.price != null && op.price !== '') it.actualPrice = Number(op.price); break;
+    case 'followopen': it.memo = followMemo('【フォロー募集】', it.memo); break;
+    case 'follow': it.memo = followMemo(`【フォロー中:${S.me}】`, it.memo); break;
+    case 'unfollow': it.memo = followMemo('【フォロー募集】', it.memo); break;
+    case 'followbuy': { const nq = Number(op.base || 0) + Number(op.add || 0); it.qty = nq; it.done = op.at; // base＝押したときの数（同期のたびに足し直さないように）
+      if (op.price != null && op.price !== '') it.actualPrice = Number(op.price);
+      if (nq >= (it.total || 0)) { it.status = '購入済'; it.alloc = null; it.memo = followMemo('', it.memo); } else it.memo = followMemo('【フォロー募集】', it.memo);
+      break; }
+    case 'followend': { const tail = op.memo ? `（フォロー終了：${op.memo}）` : '（フォロー終了）', m = followMemo('', it.memo);
+      it.memo = m.endsWith(tail) ? m : m + tail; break; } // 同期のたびに付け足さないように
     case 'alloc': it.alloc = cleanAlloc(op.alloc); break;
     case 'soldout': it.status = '完売'; it.qty = 0; it.done = op.at; break;
     case 'later': it.status = '後回し'; break;
@@ -598,6 +627,7 @@ function applyLocal(op) {
     case 'reset': it.status = '未'; it.qty = null; it.start = ''; it.done = ''; it.alloc = null; break;
     case 'memo': it.memo = op.memo; break;
   }
+  if (it.status !== '一部' && FOLLOW_RE.test(it.memo || '')) it.memo = followMemo('', it.memo);
   it._pending = true;
 }
 function findItem(op) { return (op.iid && S.items.find(i => i.id === op.iid)) || S.items.find(i => i.row === op.row && (!op.iid || !i.id)); }
@@ -620,6 +650,19 @@ const NO_TEAM = /^(#?N\/?A|-|－|ー|なし|無し|無所属|〇|○|◯)$/i;
 const teamOf = m => { const t = String((S && S.teams && S.teams[m]) || '').normalize('NFKC').trim(); return NO_TEAM.test(t) ? '' : t; };
 const myTeam = () => teamOf(S && S.me);
 
+/* ===== フォロー（限数などで「一部だけ」になった残りを、別の人が買い足しに行く） =====
+   印はメモの先頭（スプシで見ても分かる）：【フォロー募集】／【フォロー中:名前】。状況は「一部」のまま（精算の意味は変えない） */
+const FOLLOW_RE = /^【フォロー(募集|中[:：]([^】]*))】\s*/;
+const followOf = it => { if (!it || it.status !== '一部') return null; const m = String(it.memo || '').match(FOLLOW_RE); return m ? { open: m[1] === '募集', by: m[2] ? m[2].trim() : '' } : null; };
+const followRemain = it => Math.max(0, (it.total || 0) - (it.qty || 0));
+const myFollow = it => { const f = followOf(it); return !!(f && f.by === S.me); };
+const memoText = it => String(it.memo || '').replace(FOLLOW_RE, '');
+const followMemo = (mark, memo) => (mark || '') + String(memo || '').replace(FOLLOW_RE, '').trim();
+// 自分の一覧で「まだやること」か（自分がフォロー中の行は、状況が「一部」でも未完了として扱う）
+const openForMe = it => !isClosed(it) || myFollow(it);
+// 並んでいる時間（分）。並び始めを押して、まだ結果が出ていないもの
+const queueMins = it => it.status === '未' && it.start ? Math.max(0, Math.round((Date.now() - new Date(it.start)) / 60000)) : null;
+
 // 自分の並び順（保存済みの順 → 未登録は従来の順）
 function mySorted(list) {
   const pos = new Map((S.myOrder || []).map((k, i) => [k, i]));
@@ -627,7 +670,7 @@ function mySorted(list) {
   const base = (a, b) => (shutterFirst(a) - shutterFirst(b)) || ((a.order ?? 999) - (b.order ?? 999)) || (a.row - b.row);
   const later = it => (it.status === '後回し' ? 1 : 0);
   return list.sort((a, b) => {
-    const c = isClosed(a) - isClosed(b); if (c) return c;
+    const c = !openForMe(a) - !openForMe(b); if (c) return c;
     const l = later(a) - later(b); if (l) return l;
     const pa = pos.has(a.key) ? pos.get(a.key) : 1e6, pb = pos.has(b.key) ? pos.get(b.key) : 1e6;
     return (pa - pb) || base(a, b);
@@ -842,37 +885,80 @@ function renderShutterBoard() {
 
 function renderItems() {
   let list = S.items.filter(matchQ);
-  if (view === 'mine') list = list.filter(it => owner(it) === S.me);
+  if (view === 'mine') list = list.filter(it => owner(it) === S.me || myFollow(it));
   if (view === 'team') list = list.filter(it => teamOf(owner(it)) === myTeam());
-  if (onlyOpen && !sortMode) list = list.filter(it => !isClosed(it));
-  if (sortMode) list = list.filter(it => !isClosed(it));
+  const base = list; // ホール・担当未定で絞る前（ボタンの件数に使う）
+  if (view === 'all' && unassignedOnly) list = list.filter(it => !owner(it) && !isClosed(it));
+  if (hallF !== 'all' && !sortMode) list = list.filter(it => it.hall === hallF);
+  if (onlyOpen && !sortMode) list = list.filter(it => view === 'mine' ? openForMe(it) : !isClosed(it));
+  if (sortMode) list = list.filter(it => openForMe(it));
   if (view === 'mine') list = mySorted(list);
   else list.sort((a, b) => a.hall.localeCompare(b.hall, 'ja') || a.place.localeCompare(b.place, 'ja'));
   const routeTools = sortMode && view === 'mine' ? `<div class="ho" style="padding:10px 12px">
       <div class="team" style="margin-bottom:8px">comiket-route（非公式のルート作成ツール）で最短ルートを作って、その順番を取り込めます</div>
       <div class="grid" style="margin-top:0"><button class="btn" onclick="copyForRoute()">① 配置をコピーして<br>サイトを開く</button>
       <button class="btn pri" onclick="openRouteImport()">② 書き出した結果を<br>貼り付けて並べる</button></div></div>` : '';
+  if (sortMode && view === 'mine') return routeTools + (list.length ? list.map(card).join('') : '<div class="empty">表示するものがありません</div>');
   if (!list.length && q) return qMiss();
-  if (!list.length) return routeTools + (view === 'mine' && !sortMode ? renderMyShutter() + reportCard(true) : '') + '<div class="empty">表示するものがありません</div>';
-  if (sortMode && view === 'mine') return routeTools + list.map(card).join('');
-  const shutTop = view === 'mine' && !sortMode && !q ? renderMyShutter() + reportCard(true) : '';
+  const tools = q ? '' : hallBar(base) + (view === 'all' ? unassignedBar(base) : '') + followBoard();
+  const shutTop = view === 'mine' && !q ? renderMyShutter() + reportCard(true) : '';
+  if (!list.length) return tools + shutTop + `<div class="empty">${hallF !== 'all' ? `${esc(hallF)} に表示するものがありません` : '表示するものがありません'}</div>`;
   if (view === 'team') {
     // メンバーごとにまとめる
     const by = {};
     list.forEach(it => { (by[owner(it)] = by[owner(it)] || []).push(it); });
-    return Object.keys(by).map(m => `<div class="grouphead">${esc(m)}（${by[m].length}件）</div>` + by[m].map(card).join('')).join('');
+    return tools + Object.keys(by).map(m => `<div class="grouphead">${esc(m)}（${by[m].length}件）</div>` + by[m].map(card).join('')).join('');
   }
-  return shutTop + (view === 'all' && !q ? prioWarnAll() : '') + list.map(card).join('');
+  return tools + shutTop + (view === 'all' && !q ? prioWarnAll() : '') + list.map(card).join('');
+}
+
+// ホールで絞る（いまいるホールの分だけ見る）。ホールが1つしかなければ出さない
+function hallBar(base) {
+  const halls = [...new Set(S.items.map(it => it.hall).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  if (halls.length < 2) return '';
+  if (hallF !== 'all' && !halls.includes(hallF)) hallF = 'all';
+  const n = h => base.filter(it => (h === 'all' || it.hall === h) && (view === 'mine' ? openForMe(it) : !isClosed(it))).length;
+  return `<div class="hallbar">${['all', ...halls].map(h => `<button class="chip sm ${hallF === h ? 'on' : ''}" onclick="setHall('${esc(h)}')">${h === 'all' ? '全ホール' : esc(h)} <span class="hn">${n(h)}</span></button>`).join('')}</div>`;
+}
+function setHall(h) { hallF = h; ls.set('cm_hallF', h); render(); }
+
+// 担当が決まっていないもの（買い漏らしのもと）。全体の上に件数を出し、押すとそれだけにする
+function unassignedBar(base) {
+  const n = base.filter(it => !owner(it) && !isClosed(it)).length;
+  if (!n && !unassignedOnly) return '';
+  return `<button class="unasg ${unassignedOnly ? 'on' : ''}" onclick="unassignedOnly=!unassignedOnly;render()">${unassignedOnly ? '✓ 担当未定だけを表示中（押すと戻す）' : `⚠️ 担当未定が ${n}件あります（押すとそれだけ表示）`}</button>`;
+}
+
+// フォロー募集・自分がフォロー中のもの（自分・チーム・全体の上）
+function followBoard() {
+  const rows = S.items.filter(it => { const f = followOf(it); return f && followRemain(it) > 0 && (f.open || f.by === S.me); });
+  if (!rows.length) return '';
+  const line = it => {
+    const f = followOf(it), mine = f.by === S.me;
+    return `<div class="fol" onclick="openActions(${it.row})"><div style="flex:1;min-width:0"><b>${esc(it.place)}</b> ${esc(it.circle)}
+      <div class="team">${esc(it.item)}　残り <b style="color:var(--warn)">${followRemain(it)}点</b>（${esc(it.qty || 0)}/${esc(it.total)}）・担当 ${esc(owner(it) || '未定')}</div></div>
+      ${mine ? '<span class="chip sm on">🏃 自分が行く</span>' : `<button class="chip sm" onclick="event.stopPropagation();followGo(${it.row})">🙋 私が行く</button>`}</div>`;
+  };
+  return `<div class="ho"><div class="hh">🙋 フォロー募集<span class="cnt">${rows.length}件</span></div>
+    <div class="team" style="padding:6px 12px 0">限数などで買えなかった残りです。近くにいる人が並べば買えます</div>${rows.map(line).join('')}</div>`;
+}
+function followGo(row) {
+  const it = S.items.find(i => i.row === row); const f = followOf(it);
+  if (!f) return toast('フォロー募集は終わっています');
+  if (f.by && f.by !== S.me) return toast(`${f.by} さんが向かっています`);
+  if (!confirm(`「${it.circle}」の残り${followRemain(it)}点を買いに行きますか？（Discordに流れます）`)) return;
+  enqueue(it, 'follow'); toast('フォローに行きます。「自分」の一覧に入りました');
 }
 
 function card(it) {
   const p = priceOf(it);
-  const st = it.status === '未' && it.start ? '並び中' : it.status;
+  const qm = queueMins(it), fol = followOf(it);
+  const st = qm != null ? '並び中' : it.status;
   const sel = selected.has(it.row);
   const handle = sortMode ? `<div class="handle"><button onclick="event.stopPropagation();moveBy(this.closest('.card'),-1)">▲</button>
       <span class="grip">≡</span><button onclick="event.stopPropagation();moveBy(this.closest('.card'),1)">▼</button></div>` : '';
   const typeCls = { 'シャッター': 'shutter', '壁': 'wall', '企業': 'corp' }[it.type] || '';
-  return `<div class="card ${typeCls} ${isClosed(it) ? 'done' : ''} ${sel ? 'sel' : ''}" data-key="${esc(it.key)}" onclick="tapCard(${it.row})">
+  return `<div class="card ${typeCls} ${isClosed(it) && !(view === 'mine' && myFollow(it)) ? 'done' : ''} ${sel ? 'sel' : ''}" data-key="${esc(it.key)}" onclick="tapCard(${it.row})">
     ${it._pending ? '<span class="pend">送信待ち</span>' : ''}
     <div class="wrap">${handle}<div class="body">
     <div class="meta">${typeTag(it.type)}
@@ -882,9 +968,10 @@ function card(it) {
     <div class="item">${esc(it.item)}</div>
     <div class="bottom"><span class="price ${p == null ? 'tbd' : ''}">${noPrice(it) ? '💴価格未入力' : p == null ? '価格未定' : yen(p)}</span>
       <span class="qty ${(it.total || 0) > 1 ? 'multi' : ''}">× ${esc(it.total ?? 0)}</span>
-      <span class="st ${esc(st)}">${esc(st)}${isClosed(it) && it.done ? ' ' + hm(it.done) : ''}</span></div>
+      <span class="st ${esc(st)}">${esc(st)}${qm != null ? ' ' + qm + '分' : ''}${isClosed(it) && it.done ? ' ' + hm(it.done) : ''}</span></div>
+    ${fol ? `<div class="who" style="color:var(--warn)">${fol.by ? `🏃 フォロー中：<b>${esc(fol.by)}</b>` : '🙋 フォロー募集中'}　残り ${followRemain(it)}点</div>` : ''}
     ${it.status === '一部' ? `<div class="who" style="color:var(--warn)">${it.alloc ? '内訳：' + esc(Object.entries(it.alloc).map(([m, n]) => m + n).join('・')) + (allocSum(it) < it.qty ? `（未配分 ${it.qty - allocSum(it)}）` : '') : '⚠️ 内訳が未定'}</div>` : ''}
-    <div class="who">担当 <b>${esc(it.buyer || '未定')}</b>${it.transfer ? ` → 移行 <b>${esc(it.transfer)}</b>` : ''}${it.memo ? ` ／ ${esc(it.memo)}` : ''}</div>
+    <div class="who">担当 <b>${esc(it.buyer || '未定')}</b>${it.transfer ? ` → 移行 <b>${esc(it.transfer)}</b>` : ''}${memoText(it) ? ` ／ ${esc(memoText(it))}` : ''}</div>
     </div></div>
   </div>`;
 }
@@ -1757,11 +1844,12 @@ function renderRequests() {
       <span class="item">${by[m].circles.size}サークル・${by[m].n}点</span>
       <span class="n ${by[m].open.size ? '' : 'ok-t'}">${by[m].open.size ? `残り ${by[m].open.size}` : '✓ 完了'}</span></div>`).join('');
   const line = it => {
-    const st = it.status === '未' && it.start ? '並び中' : it.status;
+    const st = queueMins(it) != null ? '並び中' : it.status, fol = followOf(it);
     return `<div class="hi" onclick="openActions(${it.row})"><div style="min-width:0;flex:1">
       <div><b>${esc(it.circle)}</b> <span class="team">${esc(it.hall)} ${esc(it.place)}</span></div>
       <div class="item">${esc(it.item)}</div>
-      <div class="team">担当 <b style="color:var(--text)">${esc(owner(it) || '未定')}</b>${it.memo ? ' ／ ' + esc(it.memo) : ''}</div></div>
+      <div class="team">担当 <b style="color:var(--text)">${esc(owner(it) || '未定')}</b>${memoText(it) ? ' ／ ' + esc(memoText(it)) : ''}</div>
+      ${fol ? `<div class="team" style="color:var(--warn)">${fol.by ? `🏃 ${esc(fol.by)} さんが残り${followRemain(it)}点を買い足しに行っています` : `🙋 残り${followRemain(it)}点をフォロー募集中`}</div>` : ''}</div>
       <div style="text-align:right"><div class="n ${it.req[S.me] > 1 ? 'reqn multi' : ''}">×${esc(it.req[S.me])}</div>
       <span class="st ${esc(st)}" style="margin:4px 0 0">${esc(st)}</span></div></div>`;
   };
@@ -2194,9 +2282,25 @@ async function txImg(id) {
   try { const j = await api({ action: 'bankImg', id }); viewImg(j.dataUrl); } catch (e) { toast('表示できませんでした：' + e.message); }
 }
 
+let logMode = 'ops'; // ops（操作の記録） | done（終わった順）
 function renderLog() {
-  return S.log.length ? S.log.map(l => `<div class="log"><time>${hm(l.at)}</time><b>${esc(l.member)}</b> ${esc(l.text)}<div class="item">${esc(l.label)}</div></div>`).join('')
-    : '<div class="empty">まだ記録がありません</div>';
+  const seg = `<div class="seg">${[['ops', '操作の記録'], ['done', '終わった順']].map(([v, l]) =>
+    `<button class="${logMode === v ? 'on' : ''}" onclick="logMode='${v}';render()">${l}</button>`).join('')}</div>`;
+  if (logMode === 'done') return seg + renderDoneList();
+  return seg + (S.log.length ? S.log.map(l => `<div class="log"><time>${hm(l.at)}</time><b>${esc(l.member)}</b> ${esc(l.text)}<div class="item">${esc(l.label)}</div></div>`).join('')
+    : '<div class="empty">まだ記録がありません</div>');
+}
+// その日に終わったもの（購入済・一部・完売・買わない）を、終わった時刻の新しい順に。戦利品の確認用
+function renderDoneList() {
+  const list = S.items.filter(it => isClosed(it) && it.done).sort((a, b) => b.done.localeCompare(a.done));
+  if (!list.length) return '<div class="empty">まだ終わったものはありません</div>';
+  const got = list.filter(bought).reduce((a, it) => a + (it.qty || 0), 0);
+  return `<div class="note" style="margin:0 2px 8px">${list.length}件が終わりました（買えたのは ${got}点）</div>` + list.map(it => {
+    const fol = followOf(it);
+    return `<div class="log" onclick="openActions(${it.row})"><time>${hm(it.done)}</time><b>${esc(owner(it) || '未定')}</b> <span class="st ${esc(it.status)}">${esc(it.status)}</span>
+      ${bought(it) ? `${esc(it.qty ?? '')}/${esc(it.total)}点` : ''}${fol ? ` <span style="color:var(--warn)">${fol.by ? '🏃フォロー中' : '🙋フォロー募集'}</span>` : ''}
+      <div class="item">${esc(it.hall)} ${esc(it.place)} ${esc(it.circle)}「${esc(it.item)}」</div></div>`;
+  }).join('');
 }
 
 // みんなの進捗と居場所（最後に買ったサークルが新しい順）
@@ -2205,17 +2309,57 @@ function renderPeople() {
 }
 function renderPeopleList() {
   const now = Date.now();
+  const minsAgo = iso => Math.max(0, Math.round((now - new Date(iso)) / 60000));
   const rows = (S.latest || []).map(p => {
-    const mins = p.at ? Math.round((now - new Date(p.at)) / 60000) : null;
+    // いま並んでいるもの（並び始めを押して、まだ結果が出ていない）。いちばん新しいもの
+    const q = S.items.filter(it => owner(it) === p.member && queueMins(it) != null).sort((a, b) => b.start.localeCompare(a.start))[0];
+    const say = ((S.reports || {})[p.member] || {}).say;
+    const sayOk = say && say.text && now - new Date(say.at) < SAY_TTL_MIN * 60000;
+    const lastAt = [p.at, q && q.start, sayOk && say.at].filter(Boolean).sort().pop() || '';
+    return { p, q, say: sayOk ? say : null, lastAt };
+  }).sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+  const html = rows.map(({ p, q, say, lastAt }) => {
+    const mins = lastAt ? minsAgo(lastAt) : null;
     const cls = mins == null ? 'none' : (mins <= 20 ? 'fresh' : (mins >= 60 ? 'stale' : ''));
     const remain = S.items.filter(it => owner(it) === p.member && !isClosed(it)).length;
+    const qm = q ? queueMins(q) : null;
     return `<div class="person">
-      <div class="ago ${cls}">${mins == null ? '—' : (mins < 1 ? 'たった今' : mins + '分前')}<small>${p.at ? hm(p.at) : '記録なし'}</small></div>
+      <div class="ago ${cls}">${mins == null ? '—' : (mins < 1 ? 'たった今' : mins + '分前')}<small>${lastAt ? hm(lastAt) : '記録なし'}</small></div>
       <div style="flex:1;min-width:0"><b>${esc(p.member)}</b>${teamOf(p.member) ? ` <span class="team">チーム${esc(teamOf(p.member))}</span>` : ''}
-        <div class="item">${p.at ? `${esc(p.hall)} ${esc(p.label)}<br>${esc(p.text)}` : 'まだ購入記録がありません'}</div>
+        ${say ? `<div class="say ${/^🆘/.test(say.text) ? 'sos' : ''}">💬 ${esc(say.text)} <span class="team">${minsAgo(say.at) < 1 ? 'たった今' : minsAgo(say.at) + '分前'}</span></div>` : ''}
+        ${q ? `<div class="item queue">🕒 並び中 ${qm}分：${esc(q.hall)} ${esc(q.place)} ${esc(q.circle)}</div>` : ''}
+        <div class="item">${p.at ? `${q ? '<span class="team">最後に買った：</span>' : ''}${esc(p.hall)} ${esc(p.label)}<br>${esc(p.text)}` : (q ? '' : 'まだ購入記録がありません')}</div>
         <div class="team">残り ${remain}件</div></div></div>`;
   });
-  return `<div class="note" style="margin:0 2px 8px">最後に「購入完了・一部・完売・買わない」を記録した時刻の新しい順</div>` + rows.join('');
+  return sayBox() + `<div class="note" style="margin:0 2px 8px">最後に動いた（買った・並び始めた・ひとこと）時刻の新しい順</div>` + html.join('');
+}
+
+// ひとこと（イマココに出す短い状態）。🆘 はDiscordのチャンネルにも流れる。SAY_TTL_MIN 分たつと表示しない
+const SAY_TTL_MIN = 120;
+const SAY_PRESETS = ['🚻 トイレ', '☕ 休憩中', '🙌 手が空いています（手伝えます）', '⏳ 長い列に並んでいます', '📦 受け渡し所にいます', '🆘 応援ほしい'];
+function sayBox() {
+  const say = ((S.reports || {})[S.me] || {}).say;
+  const cur = say && say.text && Date.now() - new Date(say.at) < SAY_TTL_MIN * 60000 ? say.text : '';
+  return `<div class="ho"><div class="hh" style="cursor:pointer" onclick="openSay()">💬 自分のひとこと<span class="cnt" style="${cur ? 'color:var(--text)' : ''}">${cur ? esc(cur) : 'なし'}</span>
+    <span class="chip sm" style="margin-left:auto">${cur ? '変える' : '出す'}</span></div></div>`;
+}
+function openSay() {
+  const say = ((S.reports || {})[S.me] || {}).say;
+  const cur = say && say.text && Date.now() - new Date(say.at) < SAY_TTL_MIN * 60000 ? say.text : '';
+  showSheet(`<div class="act"><h3>💬 ひとこと</h3>
+    <div class="team" style="margin-bottom:8px">みんなのイマココに出ます（${SAY_TTL_MIN / 60}時間で消えます）。「🆘」で始まるものはDiscordにも流れます</div>
+    <div class="sayrow">${SAY_PRESETS.map(t => `<button class="chip ${cur === t ? 'on' : ''}" onclick="closeSheet();sendSay('${esc(t)}')">${esc(t)}</button>`).join('')}</div>
+    <div class="field" style="margin-top:10px"><input id="fSay" maxlength="40" placeholder="自由に（40文字まで）" value="${esc(SAY_PRESETS.includes(cur) ? '' : cur)}">
+      <button class="chip" style="white-space:nowrap" onclick="const v=document.getElementById('fSay').value;closeSheet();sendSay(v)">出す</button></div>
+    ${cur ? `<button class="btn" style="width:100%;margin-top:10px" onclick="closeSheet();sendSay('')">ひとことを消す</button>` : ''}</div>`);
+}
+function sendSay(text) {
+  if (text == null) return;
+  text = String(text).replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (/^🆘/.test(text) && !confirm(`「${text}」をDiscordのチャンネルにも流します`)) return;
+  const op = { id: uid(), day: S.day, type: 'report', kind: 'say', text, at: new Date().toISOString() };
+  queue.push(op); ls.set(K.queue, queue); applyLocal(op); ls.set(K.state + S.day, S); render(); flush();
+  toast(text ? 'ひとことを出しました' : 'ひとことを消しました');
 }
 
 /* ===== 段階（前日まで／当日朝／会期中／買い物後）ごとにタブをまとめる ===== */
@@ -2469,11 +2613,12 @@ function openActions(row) {
       <button class="otool" onclick="pickOshi(${row})">📷<br>写真から</button>
       <button class="otool" onclick="document.getElementById('urlRow').classList.toggle('hide')">🔗<br>URLから</button></div>
     <div id="urlRow" class="field hide"><input id="fUrl" type="url" inputmode="url" placeholder="Xの投稿URL（空ならリンクから）"><button class="chip" style="white-space:nowrap" onclick="fetchOshi(${row})">取り込む</button></div>
-    <div class="qp">
-      <label>購入数<input id="fQty" type="number" inputmode="numeric" value="${esc(it.qty ?? it.total ?? '')}"></label>
+    ${followPanel(it)}
+    <div class="qp ${myFollow(it) && owner(it) !== S.me ? 'hide' : ''}" style="grid-template-columns:1fr">
+      <label>購入数<button class="stp" onclick="stepQty('fQty',-1)" aria-label="1つ減らす">−</button><input id="fQty" class="qn" type="number" inputmode="numeric" min="0" value="${esc(it.qty ?? it.total ?? '')}"><button class="stp" onclick="stepQty('fQty',1)" aria-label="1つ増やす">＋</button></label>
       <label>価格<input id="fPrice" type="number" inputmode="numeric" placeholder="${p == null ? '要入力' : '変更時のみ'}" value="${it.actualPrice ?? ''}"></label>
     </div>
-    <div class="grid3 abtn">
+    <div class="grid3 abtn ${myFollow(it) && owner(it) !== S.me ? 'hide' : ''}">
       <button class="btn ok" onclick="act(${row},'done')">購入完了</button>
       <button class="btn ng" onclick="act(${row},'soldout')">完売</button>
       <button class="btn warn" onclick="act(${row},'partial')">一部だけ</button>
@@ -2486,6 +2631,7 @@ function openActions(row) {
       <button class="btn" onclick="act(${row},'memo')">メモ</button>
       <button class="btn" onclick="act(${row},'reset')">未に戻す</button>
       ${it.status === '一部' ? `<button class="btn warn" onclick="openAlloc(${row})">内訳${it.alloc ? 'を変更' : 'を決める'}</button>` : ''}
+      ${it.status === '一部' && !followOf(it) && followRemain(it) > 0 ? `<button class="btn warn" onclick="followOpen(${row})">残りを<br>フォロー募集</button>` : ''}
     </div></div>`);
 }
 
@@ -2514,9 +2660,10 @@ function act(row, type) {
     if (why == null) return;
     enqueue(it, 'skip', { memo: why });
   } else if (type === 'memo') {
-    const m = prompt('メモ', it.memo || '');
+    const m = prompt('メモ', memoText(it));
     if (m == null) return;
-    enqueue(it, 'memo', { memo: m });
+    const mk = String(it.memo || '').match(FOLLOW_RE);
+    enqueue(it, 'memo', { memo: (mk ? mk[0].trim() : '') + m }); // フォローの印は残す
   } else {
     enqueue(it, type);
   }
@@ -2524,6 +2671,62 @@ function act(row, type) {
   if (type === 'done' && priceOf(it) == null && price === '') return;
   toast({ start: '並び始めを記録', done: '購入完了', partial: '一部購入（要調整）', soldout: '完売を通知', later: '後回しにしました', change: '相談を送りました',
     skip: '買わないにしました', price: '価格を保存', memo: 'メモを保存', reset: '未に戻しました' }[type]);
+}
+
+// 購入数などの［−］［＋］（混んだ会場で片手でも入れやすく）
+function stepQty(id, d, max) {
+  const el = document.getElementById(id); if (!el) return;
+  let n = (Number(el.value) || 0) + d;
+  if (n < 0) n = 0; if (max != null && n > max) n = max;
+  el.value = n; el.dispatchEvent(new Event('input'));
+}
+
+// 詳細画面のフォロー欄
+function followPanel(it) {
+  const f = followOf(it);
+  if (!f) return '';
+  const rem = followRemain(it), was = owner(it) || '未定';
+  if (f.by === S.me) {
+    const p = priceOf(it);
+    return `<div class="folbox"><h4>🏃 フォローで買い足し（残り ${rem}点）</h4>
+      <div class="team">すでに ${esc(it.qty || 0)}/${esc(it.total)}点。元の担当は ${esc(was)} さん${was !== S.me ? '。買えた分は ' + esc(was) + ' さんに渡すか、受け渡し所へ' : ''}</div>
+      <div class="qp" style="grid-template-columns:1fr">
+        <label>買えた数<button class="stp" onclick="stepQty('fAdd',-1,${rem})" aria-label="1つ減らす">−</button><input id="fAdd" class="qn" type="number" inputmode="numeric" min="1" max="${rem}" value="${rem}"><button class="stp" onclick="stepQty('fAdd',1,${rem})" aria-label="1つ増やす">＋</button></label>
+        <label>価格<input id="fFPrice" type="number" inputmode="numeric" placeholder="${p == null ? '要入力' : '変わったときだけ'}"></label></div>
+      <div class="grid3 abtn"><button class="btn ok" onclick="followBuy(${it.row})">買えた</button>
+        <button class="btn ng" onclick="followEnd(${it.row})">これ以上<br>買えない</button>
+        <button class="btn" onclick="followCancel(${it.row})">やっぱり<br>行けない</button></div></div>`;
+  }
+  if (f.by) return `<div class="folbox"><h4>🏃 ${esc(f.by)} さんがフォロー中</h4><div class="team">残り ${rem}点を買い足しに向かっています</div></div>`;
+  return `<div class="folbox"><h4>🙋 フォロー募集中（残り ${rem}点）</h4><div class="team">限数などで買えなかった残りです。並べば買えそうなら、買いに行ってください</div>
+    <button class="btn pri" style="width:100%;margin-top:8px" onclick="closeSheet();followGo(${it.row})">🙋 私が残りを買いに行く</button>
+    <button class="chip sm" style="margin-top:8px" onclick="followEnd(${it.row})">募集をやめる（もう買えない）</button></div>`;
+}
+function followOpen(row) {
+  const it = S.items.find(i => i.row === row);
+  if (!confirm(`「${it.circle}」の残り${followRemain(it)}点を、ほかの人に買い足してもらうよう募集しますか？（Discordに流れます）`)) return;
+  enqueue(it, 'followopen'); closeSheet(); toast('フォロー募集にしました');
+}
+function followBuy(row) {
+  const it = S.items.find(i => i.row === row);
+  const add = Number((document.getElementById('fAdd') || {}).value), price = (document.getElementById('fFPrice') || {}).value;
+  if (!(add > 0)) return toast('買えた数を入れてください');
+  if (add > followRemain(it)) return toast(`残り（${followRemain(it)}点）より多い数です`);
+  if (priceOf(it) == null && price === '') toast('価格未入力です。あとで入れてください');
+  const full = (it.qty || 0) + add >= (it.total || 0);
+  enqueue(it, 'followbuy', { add, base: it.qty || 0, price: price === '' ? null : Number(price) }); closeSheet();
+  toast(full ? '買い足して全部そろいました 🎉' : `買い足しました（まだ残り${followRemain(it)}点・また募集します）`);
+}
+function followEnd(row) {
+  const it = S.items.find(i => i.row === row);
+  const why = prompt('これ以上買えない理由（例：完売・頒布終了。依頼した人に通知されます）', '完売');
+  if (why == null) return;
+  enqueue(it, 'followend', { memo: why }); closeSheet(); toast('フォローを終了しました');
+}
+function followCancel(row) {
+  const it = S.items.find(i => i.row === row);
+  if (!confirm('フォローをやめて、ほかの人にまた募集しますか？')) return;
+  enqueue(it, 'unfollow'); closeSheet(); toast('またフォロー募集にしました');
 }
 
 // 一部購入の内訳（希望者ごとの数）。pre があれば「一部購入」の記録と一緒に送る
@@ -2539,6 +2742,7 @@ function openAlloc(row, pre) {
     ${reqs.map(([m, n]) => `<div class="qp" style="grid-template-columns:1fr 110px;align-items:center"><span><b>${esc(m)}</b> <span class="team">依頼 ${esc(n)}</span></span>
       <input class="falloc" data-m="${esc(m)}" type="number" inputmode="numeric" min="0" max="${esc(n)}" value="${cur[m] != null ? esc(cur[m]) : ''}" oninput="allocHint(${qty})"></div>`).join('')}
     <div id="allocHint" class="team" style="margin:6px 0"></div>
+    ${pre && qty < (it.total || 0) ? `<label class="folchk"><input type="checkbox" id="fFollow" checked> 残り${(it.total || 0) - qty}点を<b>フォロー募集</b>にする<br><span class="team">限数（1人○部まで）など、別の人が並べば買えるとき。売り切れならチェックを外す</span></label>` : ''}
     <div class="grid3 abtn" style="grid-template-columns:1fr 1fr">
       <button class="btn warn" onclick="saveAlloc(${row},${pre ? 'true' : 'false'},${qty},${pre && pre.price != null ? pre.price : 'null'})">${pre ? '一部購入を記録' : '内訳を保存'}</button>
       ${pre ? `<button class="btn" onclick="saveAlloc(${row},true,${qty},${pre.price != null ? pre.price : 'null'},true)">内訳はあとで</button>` : `<button class="btn" onclick="closeSheet()">やめる</button>`}
@@ -2558,10 +2762,10 @@ function saveAlloc(row, isPartial, qty, price, later) {
   const sum = Object.values(alloc).reduce((a, n) => a + n, 0);
   if (sum > qty) return toast('内訳の合計が買えた数を超えています');
   for (const [m, n] of Object.entries(alloc)) if (n > ((it.req || {})[m] || 0)) return toast(`${m} さんの数が依頼数を超えています`);
-  if (isPartial) enqueue(it, 'partial', { qty, price, alloc });
+  if (isPartial) enqueue(it, 'partial', { qty, price, alloc, follow: !!(document.getElementById('fFollow') || {}).checked });
   else enqueue(it, 'alloc', { alloc });
   closeSheet();
-  toast(isPartial ? (sum ? '一部購入と内訳を記録' : '一部購入を記録（内訳はあとで）') : '内訳を保存');
+  toast(isPartial ? (sum ? '一部購入と内訳を記録' : '一部購入を記録（内訳はあとで）') + (followOf(it) ? '・フォロー募集' : '') : '内訳を保存');
 }
 
 function openTransfer(rows) {
